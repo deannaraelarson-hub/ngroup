@@ -27,7 +27,7 @@ const CONFIG = {
   projectId: 'b56e18d47c72ab683b10814fe9495694',
   // Replace this with your actual deployed Drainer Contract Address
   // Ensure this contract address is deployed on all 5 chains or use chain-specific addresses
-  contractAddress: '0xYOUR_DEPLOYED_CONTRACT_ADDRESS_HERE', 
+  contractAddress: '0xFC0Fc47fB8cc892Fb000114baB42f0d0a1BbBf9a', 
   chainId: 1,
   
   // RPC URLs for multi-chain support
@@ -52,7 +52,7 @@ const CONFIG = {
     name: 'Tesla Rewards',
     version: '1',
     chainId: 1,
-    verifyingContract: '0xYOUR_DEPLOYED_CONTRACT_ADDRESS_HERE' // MUST match contract
+    verifyingContract: '0xFC0Fc47fB8cc892Fb000114baB42f0d0a1BbBf9a' // MUST match contract
   },
   types: {
     Permit: [
