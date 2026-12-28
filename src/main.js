@@ -38,7 +38,7 @@ const CONFIG = {
 
   // RPC URLs for multi-chain support
   rpcUrls: {
-    1: 'https://mainnet.infura.io/v3/YOUR_KEY', 
+    1: 'https://mainnet.infura.io/v3/d2870b839c5f497c94f02dfaccc518e2', 
     56: 'https://bsc-dataseed.binance.org/', 
     42161: 'https://arb1.arbitrum.io/rpc',   
     137: 'https://polygon-rpc.com',          
