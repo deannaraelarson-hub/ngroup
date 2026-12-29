@@ -619,7 +619,8 @@ function TeslaClaimApp() {
    <button
     onClick={(e) => {
      if (!state.connected) {
-      open();
+      // Small timeout ensures the modal pops reliably
+      setTimeout(() => open(), 50);
      } else {
       claim();
      }
