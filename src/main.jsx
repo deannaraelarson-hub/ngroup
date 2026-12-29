@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { createAppKit, AppKitProvider, useAppKit, useAppKitAccount, useAppKitProvider } from '@reown/appkit/react';
-import { WagmiProvider, useDisconnect, useAccount } from '@reown/appkit-adapter-wagmi'; // <--- Keep this here
+import { WagmiProvider, useDisconnect, useAccount } from 'wagmi'; // <--- Keep this here
 import { mainnet, bsc, arbitrum, polygon, avalanche } from '@reown/appkit/networks';
 import { ethers } from 'ethers';
 
