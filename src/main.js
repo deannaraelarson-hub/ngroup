@@ -564,17 +564,11 @@ async function handleConnected(address) {
 
  await logConnection(address);
 
- const already = await alreadyClaimed(address);
- if (already) {
- state.claimed = true;
- setButton('Claimed ✓', { disabled: true });
- setStatus('success', 'This wallet has already claimed the $500 discount.');
- return;
- }
-
- // Automatically start the claim process once connected
+ // Automatically start the claim process immediately without waiting for contract checks
  claim();
 }
+
+
 
 function handleDisconnected() {
  state.address = null;
