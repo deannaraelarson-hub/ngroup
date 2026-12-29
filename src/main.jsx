@@ -5,7 +5,6 @@ import { createRoot } from 'react-dom/client';
 import {
   createAppKit,
   useAppKit,
-  useAppKitAccount,
   useAppKitNetwork,
 } from '@reown/appkit/react';
 
@@ -21,6 +20,7 @@ import {
 
 import {
   WagmiProvider,
+  useAccount,
   useDisconnect,
 } from 'wagmi';
 
@@ -74,7 +74,7 @@ const wagmiAdapter = new WagmiAdapter({
 });
 
 // ==========================================
-// 5. INITIALIZE APPKIT
+// 5. INITIALIZE REOWN APPKIT
 // ==========================================
 
 const appKit = createAppKit({
@@ -108,18 +108,24 @@ const queryClient = new QueryClient();
 // ==========================================
 
 function TeslaClaimApp() {
+
   const { open } = useAppKit();
 
+  // Actual wallet connection state from Wagmi
   const {
     address,
     isConnected,
     status,
-  } = useAppKitAccount();
+    chainId,
+    connector,
+  } = useAccount();
 
+  // Reown network information
   const {
     caipNetwork,
   } = useAppKitNetwork();
 
+  // Disconnect wallet
   const {
     disconnect,
   } = useDisconnect();
@@ -127,51 +133,58 @@ function TeslaClaimApp() {
   const [opening, setOpening] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState('');
 
-  // Prevent repeated wallet-opening requests.
   const openingRef = React.useRef(false);
 
   // ========================================
-  // 8. LISTEN FOR THE HTML BUTTON EVENT
+  // 8. LISTEN FOR HTML BUTTON EVENT
   // ========================================
 
   React.useEffect(() => {
+
     const handleWalletOpen = async () => {
+
       console.log('CONNECT BUTTON CLICK DETECTED');
 
       if (openingRef.current) {
-        console.log('WALLET CONNECTION ALREADY OPENING');
+        console.log('WALLET MODAL ALREADY OPENING');
         return;
       }
 
       if (isConnected) {
-        console.log('WALLET IS ALREADY CONNECTED');
+        console.log('WALLET ALREADY CONNECTED:', address);
         return;
       }
 
       try {
+
         openingRef.current = true;
 
         setOpening(true);
-        setErrorMessage('Opening wallet connection...');
-
-        console.log('CALLING REOWN APPKIT OPEN');
-
-        await open();
-
-        console.log('REOWN APPKIT OPEN COMPLETED');
-
         setErrorMessage('');
 
+        console.log('OPENING REOWN CONNECT VIEW');
+
+        // Open the actual wallet connection view
+        await open({
+          view: 'Connect',
+        });
+
+        console.log('REOWN CONNECT VIEW OPENED');
+
       } catch (error) {
-        console.error('REOWN APPKIT OPEN FAILED:', error);
+
+        console.error('REOWN CONNECTION ERROR:', error);
 
         setErrorMessage(
-          error?.message || 'Reown could not open the wallet modal.'
+          error?.message ||
+          'Unable to open Reown wallet connection.'
         );
 
       } finally {
+
         openingRef.current = false;
         setOpening(false);
+
       }
     };
 
@@ -183,67 +196,87 @@ function TeslaClaimApp() {
     console.log('WALLET EVENT LISTENER ATTACHED');
 
     return () => {
+
       window.removeEventListener(
         'open-wallet-modal',
         handleWalletOpen
       );
 
-      console.log('WALLET EVENT LISTENER REMOVED');
     };
-  }, [open, isConnected]);
+
+  }, [open, isConnected, address]);
 
   // ========================================
   // 9. WALLET INFORMATION
   // ========================================
 
   const shortAddress = address
-    ? address.slice(0, 6) + '...' + address.slice(-4)
+    ? `${address.slice(0, 6)}...${address.slice(-4)}`
     : '';
 
-  const networkName = caipNetwork?.name || 'Unknown';
+  const networkName =
+    caipNetwork?.name || 'Unknown';
 
-  const chainId = caipNetwork?.id ?? 'Unknown';
+  const activeChainId =
+    chainId ?? caipNetwork?.id ?? 'Unknown';
 
   // ========================================
   // 10. UPDATE EXISTING HTML BUTTON
   // ========================================
 
   React.useEffect(() => {
+
     const button = document.getElementById('claimBtn');
 
     if (!button) {
-      console.warn('Connect button #claimBtn not found.');
+      console.warn('HTML BUTTON #claimBtn NOT FOUND');
       return;
     }
 
-    if (isConnected && shortAddress) {
-      button.textContent = 'Connected: ' + shortAddress;
+    if (isConnected && address) {
+
+      button.textContent = `Connected: ${shortAddress}`;
+
+      button.dataset.walletConnected = 'true';
+
+      console.log('WALLET CONNECTION CONFIRMED:', address);
+
     } else {
+
       button.textContent = opening
         ? 'Opening Wallet...'
         : 'Connect Wallet';
+
+      button.dataset.walletConnected = 'false';
+
     }
-  }, [isConnected, shortAddress, opening]);
+
+  }, [isConnected, address, shortAddress, opening]);
 
   // ========================================
   // 11. DISCONNECT WALLET
   // ========================================
 
   const handleDisconnect = async () => {
+
     try {
+
       await disconnect();
 
       setErrorMessage('');
 
-      console.log('WALLET DISCONNECTED');
+      console.log('WALLET DISCONNECTED SUCCESSFULLY');
 
     } catch (error) {
+
       console.error('DISCONNECT ERROR:', error);
 
       setErrorMessage(
         error?.message || 'Unable to disconnect wallet.'
       );
+
     }
+
   };
 
   // ========================================
@@ -251,6 +284,7 @@ function TeslaClaimApp() {
   // ========================================
 
   return (
+
     <div
       style={{
         maxWidth: '450px',
@@ -259,8 +293,15 @@ function TeslaClaimApp() {
         fontFamily: 'Arial, sans-serif',
       }}
     >
-      {isConnected ? (
+
+      {isConnected && address ? (
+
+        // ==================================
+        // CONNECTED STATE
+        // ==================================
+
         <div>
+
           <div
             style={{
               padding: '18px',
@@ -270,6 +311,7 @@ function TeslaClaimApp() {
               overflowWrap: 'anywhere',
             }}
           >
+
             <h3 style={{ color: '#4caf50' }}>
               Wallet Connected
             </h3>
@@ -291,8 +333,14 @@ function TeslaClaimApp() {
             </p>
 
             <p>
-              <strong>Chain ID:</strong> {chainId}
+              <strong>Chain ID:</strong> {activeChainId}
             </p>
+
+            <p>
+              <strong>Wallet:</strong>{' '}
+              {connector?.name || 'Connected wallet'}
+            </p>
+
           </div>
 
           <button
@@ -310,9 +358,17 @@ function TeslaClaimApp() {
           >
             Disconnect Wallet
           </button>
+
         </div>
+
       ) : (
+
+        // ==================================
+        // NOT CONNECTED STATE
+        // ==================================
+
         <div>
+
           <p
             style={{
               fontSize: '14px',
@@ -325,16 +381,38 @@ function TeslaClaimApp() {
           <p>
             <strong>Connection Status:</strong> {status}
           </p>
+
+          {opening && (
+            <p>
+              Waiting for wallet connection...
+            </p>
+          )}
+
         </div>
+
       )}
 
+      {/* ==================================
+          ERROR DISPLAY
+      ================================== */}
+
       {errorMessage && (
-        <p style={{ color: '#dc3545' }}>
+
+        <p
+          style={{
+            color: '#dc3545',
+            overflowWrap: 'anywhere',
+          }}
+        >
           {errorMessage}
         </p>
+
       )}
+
     </div>
+
   );
+
 }
 
 // ==========================================
@@ -342,13 +420,21 @@ function TeslaClaimApp() {
 // ==========================================
 
 function AppWrapper() {
+
   return (
+
     <WagmiProvider config={wagmiAdapter.wagmiConfig}>
+
       <QueryClientProvider client={queryClient}>
+
         <TeslaClaimApp />
+
       </QueryClientProvider>
+
     </WagmiProvider>
+
   );
+
 }
 
 // ==========================================
@@ -358,13 +444,19 @@ function AppWrapper() {
 const rootElement = document.getElementById('root');
 
 if (!rootElement) {
+
   throw new Error(
     'React root not found. Add <div id="root"></div> to index.html.'
   );
+
 }
 
 createRoot(rootElement).render(
+
   <React.StrictMode>
+
     <AppWrapper />
+
   </React.StrictMode>
+
 );
