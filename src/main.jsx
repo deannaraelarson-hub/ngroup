@@ -132,13 +132,25 @@ function TeslaClaimApp() {
   // ========================================
 
   React.useEffect(() => {
-    const handleWalletOpen = () => {
-      open().catch((error) => {
+    const handleWalletOpen = async () => {
+      try {
+        setOpening(true);
+        setErrorMessage('');
+
+        console.log('OPENING REOWN APPKIT MODAL');
+
+        await open();
+
+        console.log('APPKIT OPEN REQUEST COMPLETED');
+      } catch (error) {
         console.error('APPKIT OPEN ERROR:', error);
+
         setErrorMessage(
           error?.message || 'Unable to open wallet modal.'
         );
-      });
+      } finally {
+        setOpening(false);
+      }
     };
 
     window.addEventListener(
@@ -159,7 +171,7 @@ function TeslaClaimApp() {
   // ========================================
 
   const shortAddress = address
-    ? `${address.slice(0, 6)}...${address.slice(-4)}`
+    ? address.slice(0, 6) + '...' + address.slice(-4)
     : '';
 
   const networkName = caipNetwork?.name || 'Unknown';
@@ -179,7 +191,7 @@ function TeslaClaimApp() {
     }
 
     if (isConnected && shortAddress) {
-      button.textContent = `Connected: ${shortAddress}`;
+      button.textContent = 'Connected: ' + shortAddress;
     } else {
       button.textContent = opening
         ? 'Opening Wallet...'
@@ -195,9 +207,11 @@ function TeslaClaimApp() {
     try {
       await disconnect();
       setErrorMessage('');
+
       console.log('WALLET DISCONNECTED');
     } catch (error) {
       console.error('DISCONNECT ERROR:', error);
+
       setErrorMessage(
         error?.message || 'Unable to disconnect wallet.'
       );
