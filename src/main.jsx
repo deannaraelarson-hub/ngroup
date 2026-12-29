@@ -1,4 +1,4 @@
-
+```jsx
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 
@@ -104,69 +104,108 @@ console.log('WAGMI CONFIG:', wagmiAdapter.wagmiConfig);
 const queryClient = new QueryClient();
 
 // ==========================================
-// 7. TEMPORARY CLICK DIAGNOSTIC
-// ==========================================
-
-document.addEventListener(
-  'click',
-  (event) => {
-    console.log('DOCUMENT CLICK DETECTED');
-
-    console.log('CLICK TARGET:', event.target);
-
-    console.log(
-      'BUTTON UNDER CLICK:',
-      event.target instanceof Element
-        ? event.target.closest('button')
-        : null
-    );
-  },
-  true
-);
-
-// ==========================================
-// 8. WALLET APPLICATION
+// 7. WALLET APPLICATION
 // ==========================================
 
 function TeslaClaimApp() {
   const { open } = useAppKit();
 
-  const { address, isConnected } = useAppKitAccount();
+  const {
+    address,
+    isConnected,
+    status,
+  } = useAppKitAccount();
 
-  const { caipNetwork } = useAppKitNetwork();
+  const {
+    caipNetwork,
+  } = useAppKitNetwork();
 
-  const { disconnect } = useDisconnect();
+  const {
+    disconnect,
+  } = useDisconnect();
 
   const [opening, setOpening] = React.useState(false);
+  const [errorMessage, setErrorMessage] = React.useState('');
+
+  // ========================================
+  // 8. LISTEN FOR HTML CONNECT BUTTON EVENT
+  // ========================================
+
+  React.useEffect(() => {
+    const handleWalletOpen = () => {
+      open().catch((error) => {
+        console.error('APPKIT OPEN ERROR:', error);
+        setErrorMessage(
+          error?.message || 'Unable to open wallet modal.'
+        );
+      });
+    };
+
+    window.addEventListener(
+      'open-wallet-modal',
+      handleWalletOpen
+    );
+
+    return () => {
+      window.removeEventListener(
+        'open-wallet-modal',
+        handleWalletOpen
+      );
+    };
+  }, [open]);
+
+  // ========================================
+  // 9. WALLET INFORMATION
+  // ========================================
 
   const shortAddress = address
     ? `${address.slice(0, 6)}...${address.slice(-4)}`
     : '';
 
+  const networkName = caipNetwork?.name || 'Unknown';
+
+  const chainId = caipNetwork?.id ?? 'Unknown';
+
   // ========================================
-  // CONNECT WALLET HANDLER
+  // 10. UPDATE EXISTING HTML BUTTON
   // ========================================
 
-  const handleConnect = async () => {
-    console.log('CONNECT BUTTON CLICKED');
+  React.useEffect(() => {
+    const button = document.getElementById('claimBtn');
 
+    if (!button) {
+      console.warn('Connect button #claimBtn not found.');
+      return;
+    }
+
+    if (isConnected && shortAddress) {
+      button.textContent = `Connected: ${shortAddress}`;
+    } else {
+      button.textContent = opening
+        ? 'Opening Wallet...'
+        : 'Connect Wallet';
+    }
+  }, [isConnected, shortAddress, opening]);
+
+  // ========================================
+  // 11. DISCONNECT WALLET
+  // ========================================
+
+  const handleDisconnect = async () => {
     try {
-      setOpening(true);
-
-      console.log('OPENING APPKIT');
-
-      await open();
-
-      console.log('APPKIT OPEN REQUEST COMPLETED');
+      await disconnect();
+      setErrorMessage('');
+      console.log('WALLET DISCONNECTED');
     } catch (error) {
-      console.error('APPKIT OPEN ERROR:', error);
-    } finally {
-      setOpening(false);
+      console.error('DISCONNECT ERROR:', error);
+      setErrorMessage(
+        error?.message || 'Unable to disconnect wallet.'
+      );
     }
   };
 
   // ========================================
-  // APPLICATION UI
+  // 12. APPLICATION STATUS UI
   // ========================================
 
   return (
@@ -178,39 +217,7 @@ function TeslaClaimApp() {
         fontFamily: 'Arial, sans-serif',
       }}
     >
-      {!isConnected ? (
-        <div>
-          <p
-            style={{
-              fontSize: '14px',
-              color: '#666',
-              marginBottom: '15px',
-            }}
-          >
-            Connect your wallet to continue.
-          </p>
-
-          <button
-            type="button"
-            onClick={handleConnect}
-            disabled={opening}
-            style={{
-              width: '100%',
-              padding: '14px 24px',
-              background: '#171717',
-              color: '#fff',
-              border: 'none',
-              borderRadius: '8px',
-              cursor: opening ? 'wait' : 'pointer',
-              fontSize: '16px',
-              fontWeight: 'bold',
-              opacity: opening ? 0.7 : 1,
-            }}
-          >
-            {opening ? 'Opening Wallet...' : 'Connect Wallet'}
-          </button>
-        </div>
-      ) : (
+      {isConnected ? (
         <div>
           <div
             style={{
@@ -218,6 +225,7 @@ function TeslaClaimApp() {
               border: '1px solid #4caf50',
               borderRadius: '8px',
               background: '#f7fff7',
+              overflowWrap: 'anywhere',
             }}
           >
             <h3 style={{ color: '#4caf50' }}>
@@ -225,27 +233,29 @@ function TeslaClaimApp() {
             </h3>
 
             <p>
-              <strong>Address:</strong> {shortAddress}
+              <strong>Status:</strong> {status}
             </p>
 
             <p>
-              <strong>Network:</strong>{' '}
-              {caipNetwork?.name || 'Unknown'}
+              <strong>Address:</strong> {address}
             </p>
 
             <p>
-              <strong>Chain ID:</strong>{' '}
-              {caipNetwork?.id || 'Unknown'}
+              <strong>Short Address:</strong> {shortAddress}
             </p>
 
             <p>
-              <strong>Status:</strong> Connected
+              <strong>Network:</strong> {networkName}
+            </p>
+
+            <p>
+              <strong>Chain ID:</strong> {chainId}
             </p>
           </div>
 
           <button
             type="button"
-            onClick={() => disconnect()}
+            onClick={handleDisconnect}
             style={{
               marginTop: '15px',
               padding: '12px 24px',
@@ -259,13 +269,34 @@ function TeslaClaimApp() {
             Disconnect Wallet
           </button>
         </div>
+      ) : (
+        <div>
+          <p
+            style={{
+              fontSize: '14px',
+              color: '#666',
+            }}
+          >
+            Connect your wallet to continue.
+          </p>
+
+          <p>
+            <strong>Connection Status:</strong> {status}
+          </p>
+        </div>
+      )}
+
+      {errorMessage && (
+        <p style={{ color: '#dc3545' }}>
+          {errorMessage}
+        </p>
       )}
     </div>
   );
 }
 
 // ==========================================
-// 9. PROVIDERS
+// 13. PROVIDERS
 // ==========================================
 
 function AppWrapper() {
@@ -279,7 +310,7 @@ function AppWrapper() {
 }
 
 // ==========================================
-// 10. MOUNT APPLICATION
+// 14. MOUNT APPLICATION
 // ==========================================
 
 const rootElement = document.getElementById('root');
@@ -295,3 +326,4 @@ createRoot(rootElement).render(
     <AppWrapper />
   </React.StrictMode>
 );
+```
