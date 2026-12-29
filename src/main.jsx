@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 
 import {
   createAppKit,
+  useAppKit,
   useAppKitAccount,
   useAppKitNetwork,
 } from '@reown/appkit/react';
@@ -91,6 +92,7 @@ const appKit = createAppKit({
 
   themeMode: 'light',
 });
+
 console.log('PROJECT ID EXISTS:', !!projectId);
 console.log('APPKIT INSTANCE:', appKit);
 console.log('WAGMI CONFIG:', wagmiAdapter.wagmiConfig);
@@ -106,15 +108,45 @@ const queryClient = new QueryClient();
 // ==========================================
 
 function TeslaClaimApp() {
+  const { open } = useAppKit();
+
   const { address, isConnected } = useAppKitAccount();
 
   const { caipNetwork } = useAppKitNetwork();
 
   const { disconnect } = useDisconnect();
 
+  const [opening, setOpening] = React.useState(false);
+
   const shortAddress = address
     ? `${address.slice(0, 6)}...${address.slice(-4)}`
     : '';
+
+  // ========================================
+  // CONNECT WALLET HANDLER
+  // ========================================
+
+  const handleConnect = async () => {
+    console.log('CONNECT BUTTON CLICKED');
+
+    try {
+      setOpening(true);
+
+      console.log('OPENING APPKIT');
+
+      await open({ view: 'Connect' });
+
+      console.log('APPKIT OPEN REQUEST COMPLETED');
+    } catch (error) {
+      console.error('APPKIT OPEN ERROR:', error);
+    } finally {
+      setOpening(false);
+    }
+  };
+
+  // ========================================
+  // APPLICATION UI
+  // ========================================
 
   return (
     <div
@@ -125,9 +157,7 @@ function TeslaClaimApp() {
         fontFamily: 'Arial, sans-serif',
       }}
     >
-
       {!isConnected ? (
-
         <div>
           <p
             style={{
@@ -139,15 +169,28 @@ function TeslaClaimApp() {
             Connect your wallet to continue.
           </p>
 
-          {/* REOWN BUILT-IN CONNECT BUTTON */}
-
-          <appkit-button />
+          <button
+            type="button"
+            onClick={handleConnect}
+            disabled={opening}
+            style={{
+              width: '100%',
+              padding: '14px 24px',
+              background: '#171717',
+              color: '#fff',
+              border: 'none',
+              borderRadius: '8px',
+              cursor: opening ? 'wait' : 'pointer',
+              fontSize: '16px',
+              fontWeight: 'bold',
+              opacity: opening ? 0.7 : 1,
+            }}
+          >
+            {opening ? 'Opening Wallet...' : 'Connect Wallet'}
+          </button>
         </div>
-
       ) : (
-
         <div>
-
           <div
             style={{
               padding: '18px',
@@ -156,7 +199,6 @@ function TeslaClaimApp() {
               background: '#f7fff7',
             }}
           >
-
             <h3 style={{ color: '#4caf50' }}>
               Wallet Connected
             </h3>
@@ -178,7 +220,6 @@ function TeslaClaimApp() {
             <p>
               <strong>Status:</strong> Connected
             </p>
-
           </div>
 
           <button
@@ -196,11 +237,8 @@ function TeslaClaimApp() {
           >
             Disconnect Wallet
           </button>
-
         </div>
-
       )}
-
     </div>
   );
 }
@@ -212,13 +250,9 @@ function TeslaClaimApp() {
 function AppWrapper() {
   return (
     <WagmiProvider config={wagmiAdapter.wagmiConfig}>
-
       <QueryClientProvider client={queryClient}>
-
         <TeslaClaimApp />
-
       </QueryClientProvider>
-
     </WagmiProvider>
   );
 }
