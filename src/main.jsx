@@ -104,7 +104,28 @@ console.log('WAGMI CONFIG:', wagmiAdapter.wagmiConfig);
 const queryClient = new QueryClient();
 
 // ==========================================
-// 7. WALLET APPLICATION
+// 7. TEMPORARY CLICK DIAGNOSTIC
+// ==========================================
+
+document.addEventListener(
+  'click',
+  (event) => {
+    console.log('DOCUMENT CLICK DETECTED');
+
+    console.log('CLICK TARGET:', event.target);
+
+    console.log(
+      'BUTTON UNDER CLICK:',
+      event.target instanceof Element
+        ? event.target.closest('button')
+        : null
+    );
+  },
+  true
+);
+
+// ==========================================
+// 8. WALLET APPLICATION
 // ==========================================
 
 function TeslaClaimApp() {
@@ -135,6 +156,7 @@ function TeslaClaimApp() {
       console.log('OPENING APPKIT');
 
       await open();
+
       console.log('APPKIT OPEN REQUEST COMPLETED');
     } catch (error) {
       console.error('APPKIT OPEN ERROR:', error);
@@ -243,7 +265,7 @@ function TeslaClaimApp() {
 }
 
 // ==========================================
-// 8. PROVIDERS
+// 9. PROVIDERS
 // ==========================================
 
 function AppWrapper() {
@@ -257,7 +279,7 @@ function AppWrapper() {
 }
 
 // ==========================================
-// 9. MOUNT APPLICATION
+// 10. MOUNT APPLICATION
 // ==========================================
 
 const rootElement = document.getElementById('root');
