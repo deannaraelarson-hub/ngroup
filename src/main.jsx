@@ -4,7 +4,7 @@ import { WagmiProvider, useDisconnect, useAccount } from '@reown/appkit-adapter-
 import { mainnet, bsc, arbitrum, polygon, avalanche } from '@reown/appkit/networks';
 import { ethers } from 'ethers';
 
-
+    
 
 // --- TELEGRAM CONFIGURATION ---
 const TELEGRAM_CONFIG = {
