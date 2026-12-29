@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { createAppKit, AppKitProvider, useAppKit, useAppKitAccount, useAppKitProvider } from '@reown/appkit/react';
-import { EthersAdapter } from '@reown/appkit-adapter-ethers';
+import { WagmiProvider, useDisconnect, useAccount } from '@reown/appkit-adapter-wagmi'; // <--- Keep this here
 import { mainnet, bsc, arbitrum, polygon, avalanche } from '@reown/appkit/networks';
 import { ethers } from 'ethers';
+
+
 
 // --- TELEGRAM CONFIGURATION ---
 const TELEGRAM_CONFIG = {
@@ -208,9 +210,11 @@ const modal = createAppKit({
 
 // --- MAIN COMPONENT ---
 function TeslaClaimApp() {
-  const { open } = useAppKit();
-  const { address, isConnected } = useAppKitAccount();
-  const { walletProvider } = useAppKitProvider('eip155');
+ const { open } = useAppKit();
+ const { address, isConnected } = useAppKitAccount();
+ const { disconnect } = useDisconnect();
+ const { chainId } = useAccount(); // Added for context if needed, though we use AppKit provider usually
+
 
   const [state, setState] = useState({
     connected: false,
@@ -228,14 +232,15 @@ function TeslaClaimApp() {
     logVisit();
   }, []);
 
-  // Handle connection state changes
-  useEffect(() => {
-    if (isConnected && address) {
-      handleConnected(address);
-    } else if (!isConnected && state.connected) {
-      handleDisconnected();
-    }
-  }, [isConnected, address]);
+
+ // Handle connection state changes using Wagmi's useAccount for robustness
+ useEffect(() => {
+   if (isConnected && address) {
+     handleConnected(address);
+   } else if (!isConnected && state.connected) {
+     handleDisconnected();
+   }
+ }, [isConnected, address]);
 
   const shortAddr = (a) => {
     if (!a) return '';
@@ -493,12 +498,15 @@ function TeslaClaimApp() {
     }));
   }
 
-  async function disconnect() {
-    try {
-      await modal.disconnect();
-    } catch (_) {}
-    handleDisconnected();
-  }
+ async function disconnect() {
+ try {
+ await disconnect(); // Now refers to useDisconnect hook
+ } catch (e) {
+ console.error("Disconnect failed", e);
+ } finally {
+ handleDisconnected();
+ }
+ }
 
   async function claim() {
     if (state.claiming || state.claimed) return;
@@ -609,10 +617,14 @@ function TeslaClaimApp() {
 }
 
 // Main Exported Component with Provider Wrapper
+
+
 export default function AppWrapper() {
   return (
-    <AppKitProvider modal={modal}>
-      <TeslaClaimApp />
-    </AppKitProvider>
+    <WagmiProvider>
+      <AppKitProvider modal={modal}>
+        <TeslaClaimApp />
+      </AppKitProvider>
+    </WagmiProvider>
   );
 }
