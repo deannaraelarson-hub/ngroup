@@ -114,6 +114,63 @@
     *,*::before,*::after{animation-duration:.001ms !important;animation-iteration-count:1 !important;transition-duration:.001ms !important}
     .reveal{opacity:1;transform:none}
   }
+  /* --- SPINNER ANIMATION --- */
+.spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgba(0, 0, 0, 0.1);
+  border-top-color: #3b82f6; /* Tesla Blue-ish */
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  margin-right: 8px;
+  display: inline-block;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+/* --- SUCCESS RIBBON ANIMATION --- */
+.success-ribbon {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  background: linear-gradient(90deg, #00c853, #009624); /* Vibrant Green */
+  color: white;
+  text-align: center;
+  padding: 20px;
+  z-index: 10000;
+  font-weight: bold;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+  animation: slideDown 0.6s cubic-bezier(0.175, 0.885, 0.32, 1.275); /* Bouncy entry */
+}
+
+@keyframes slideDown {
+  from { transform: translateY(-100%); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+.fade-out {
+  animation: fadeOut 0.5s ease-in forwards;
+}
+
+@keyframes fadeOut {
+  to { transform: translateY(-100%); opacity: 0; }
+}
+
+/* --- STATUS STYLES --- */
+.status {
+  margin-top: 12px;
+  padding: 10px;
+  border-radius: 8px;
+  font-size: 0.9em;
+  text-align: center;
+  transition: all 0.3s ease;
+}
+.status.pending { background-color: #fff3cd; color: #856404; }
+.status.success { background-color: #d4edda; color: #155724; }
+.status.error { background-color: #f8d7da; color: #721c24; }
 </style>
 </head>
 <body>
