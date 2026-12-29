@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, createContext, useContext } from 'react';
-import { createAppKit, useAppKit, useAppKitAccount, useAppKitProvider, AppKitProvider } from '@reown/appkit';
+import { createAppKit, useAppKit, useAppKitAccount, useAppKitProvider, AppKitProvider } from '@reown/appkit/react';
 import { EthersAdapter } from '@reown/appkit-adapter-ethers';
 import { mainnet, bsc, arbitrum, polygon, avalanche } from '@reown/appkit/networks';
 import { ethers } from 'ethers';
