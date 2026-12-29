@@ -91,6 +91,9 @@ const appKit = createAppKit({
 
   themeMode: 'light',
 });
+console.log('PROJECT ID EXISTS:', !!projectId);
+console.log('APPKIT INSTANCE:', appKit);
+console.log('WAGMI CONFIG:', wagmiAdapter.wagmiConfig);
 
 // ==========================================
 // 6. QUERY CLIENT
