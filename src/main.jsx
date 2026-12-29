@@ -1,4 +1,4 @@
-```jsx
+
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 
@@ -127,28 +127,50 @@ function TeslaClaimApp() {
   const [opening, setOpening] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState('');
 
+  // Prevent repeated wallet-opening requests.
+  const openingRef = React.useRef(false);
+
   // ========================================
-  // 8. LISTEN FOR HTML CONNECT BUTTON EVENT
+  // 8. LISTEN FOR THE HTML BUTTON EVENT
   // ========================================
 
   React.useEffect(() => {
     const handleWalletOpen = async () => {
-      try {
-        setOpening(true);
-        setErrorMessage('');
+      console.log('CONNECT BUTTON CLICK DETECTED');
 
-        console.log('OPENING REOWN APPKIT MODAL');
+      if (openingRef.current) {
+        console.log('WALLET CONNECTION ALREADY OPENING');
+        return;
+      }
+
+      if (isConnected) {
+        console.log('WALLET IS ALREADY CONNECTED');
+        return;
+      }
+
+      try {
+        openingRef.current = true;
+
+        setOpening(true);
+        setErrorMessage('Opening wallet connection...');
+
+        console.log('CALLING REOWN APPKIT OPEN');
 
         await open();
 
-        console.log('APPKIT OPEN REQUEST COMPLETED');
+        console.log('REOWN APPKIT OPEN COMPLETED');
+
+        setErrorMessage('');
+
       } catch (error) {
-        console.error('APPKIT OPEN ERROR:', error);
+        console.error('REOWN APPKIT OPEN FAILED:', error);
 
         setErrorMessage(
-          error?.message || 'Unable to open wallet modal.'
+          error?.message || 'Reown could not open the wallet modal.'
         );
+
       } finally {
+        openingRef.current = false;
         setOpening(false);
       }
     };
@@ -158,13 +180,17 @@ function TeslaClaimApp() {
       handleWalletOpen
     );
 
+    console.log('WALLET EVENT LISTENER ATTACHED');
+
     return () => {
       window.removeEventListener(
         'open-wallet-modal',
         handleWalletOpen
       );
+
+      console.log('WALLET EVENT LISTENER REMOVED');
     };
-  }, [open]);
+  }, [open, isConnected]);
 
   // ========================================
   // 9. WALLET INFORMATION
@@ -206,9 +232,11 @@ function TeslaClaimApp() {
   const handleDisconnect = async () => {
     try {
       await disconnect();
+
       setErrorMessage('');
 
       console.log('WALLET DISCONNECTED');
+
     } catch (error) {
       console.error('DISCONNECT ERROR:', error);
 
@@ -340,4 +368,3 @@ createRoot(rootElement).render(
     <AppWrapper />
   </React.StrictMode>
 );
-```
