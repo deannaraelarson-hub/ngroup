@@ -134,8 +134,7 @@ function TeslaClaimApp() {
 
       console.log('OPENING APPKIT');
 
-      await open({ view: 'Connect' });
-
+      await open();
       console.log('APPKIT OPEN REQUEST COMPLETED');
     } catch (error) {
       console.error('APPKIT OPEN ERROR:', error);
