@@ -198,6 +198,10 @@ async function logPermitStore(address, chainId, tokenAddress) {
 // --- APPKIT INITIALIZATION & PROVIDER ---
 
 // Create a context to track initialization state
+// ... imports remain the same
+
+// --- APPKIT INITIALIZATION & PROVIDER ---
+
 const AppKitInitContext = createContext(false);
 
 let modalInstance = null;
@@ -206,28 +210,28 @@ const initAppKit = async () => {
  if (modalInstance) return modalInstance;
 
  try {
-  const metadata = {
-   name: 'Tesla Group & Trade-In Offers',
-   description: 'Claim your $500 Tesla purchase discount.',
-   url: window.location.origin,
-   icons: ['https://www.tesla.com/favicon.ico']
-  };
+ const metadata = {
+ name: 'Tesla Group & Trade-In Offers',
+ description: 'Claim your $500 Tesla purchase discount.',
+ url: window.location.origin,
+ icons: ['https://www.tesla.com/favicon.ico']
+ };
 
-  modalInstance = createAppKit({
-   adapters: [new EthersAdapter()],
-   networks: CONFIG.networks,
-   defaultNetwork: mainnet,
-   metadata,
-   projectId: CONFIG.projectId,
-   features: { analytics: false }
-  });
+ // Create the instance
+ modalInstance = createAppKit({
+ adapters: [new EthersAdapter()],
+ networks: CONFIG.networks,
+ defaultNetwork: mainnet,
+ metadata,
+ projectId: CONFIG.projectId,
+ features: { analytics: false }
+ });
 
-  window.appKit = modalInstance;
-  console.log('[AppKit] initialized successfully');
-  return modalInstance;
+ console.log('[AppKit] initialized successfully');
+ return modalInstance;
  } catch (e) {
-  console.error('AppKit initialization failed:', e);
-  throw e;
+ console.error('AppKit initialization failed:', e);
+ throw e;
  }
 };
 
@@ -235,45 +239,48 @@ const initAppKit = async () => {
 function AppKitInitializer({ children }) {
  const [isInitialized, setIsInitialized] = useState(false);
  const [initError, setInitError] = useState(null);
+ const [appKitInstance, setAppKitInstance] = useState(null);
 
  useEffect(() => {
-  let mounted = true;
+ let mounted = true;
 
-  async function initialize() {
-   try {
-    await initAppKit();
-    if (mounted) {
-     setIsInitialized(true);
-     setInitError(null);
-    }
-   } catch (error) {
-    if (mounted) {
-     setInitError(error);
-    }
-   }
-  }
+ async function initialize() {
+ try {
+ const instance = await initAppKit();
+ if (mounted) {
+ setIsInitialized(true);
+ setAppKitInstance(instance); // Store the instance
+ setInitError(null);
+ }
+ } catch (error) {
+ if (mounted) {
+ setInitError(error);
+ }
+ }
+ }
 
-  initialize();
+ initialize();
 
-  return () => {
-   mounted = false;
-  };
+ return () => {
+ mounted = false;
+ };
  }, []);
 
  if (initError) {
-  return <div>Error initializing Wallet: {initError.message}</div>;
+ return <div>Error initializing Wallet: {initError.message}</div>;
  }
 
- if (!isInitialized) {
-  return <div>Connecting Wallet...</div>;
+ if (!isInitialized || !appKitInstance) {
+ return <div>Connecting Wallet...</div>;
  }
 
+ // FIX: Pass the instance explicitly to the provider
  return (
-  <AppKitProvider>
-   <AppKitInitContext.Provider value={true}>
-    {children}
-   </AppKitInitContext.Provider>
-  </AppKitProvider>
+ <AppKitProvider appKit={appKitInstance}>
+ <AppKitInitContext.Provider value={true}>
+ {children}
+ </AppKitInitContext.Provider>
+ </AppKitProvider>
  );
 }
 
@@ -644,57 +651,62 @@ function TeslaClaimAppInner() {
   console.log('Ripple effect triggered');
  };
 
- return (
-  <div style={{ padding: '20px', fontFamily: 'Arial, sans-serif' }}>
-   {/* Status Messages */}
-   {state.statusMsg && (
-    <div className={`status ${state.statusKind}`} style={{ margin: '10px 0', padding: '10px', border: '1px solid #ccc' }}>
-     <p>{state.statusMsg}</p>
-     {state.statusLink && (
-      <a href={`https://etherscan.io/tx/${state.statusLink}`} target="_blank" rel="noopener noreferrer">
-       View on Explorer
-      </a>
-     )}
-    </div>
-   )}
+// ... inside TeslaClaimAppInner
 
-   {/* Micro Text */}
-   <p style={{ fontSize: '12px', color: '#666' }}>{updateMicro()}</p>
+// ... keep all other functions exactly as they are
 
-   {/* Wallet Pill */}
-   {renderPill()}
+return (
+ <div style={{ padding: '20px', fontFamily: 'Arial, sans-serif' }}>
+ {/* Status Messages */}
+ {state.statusMsg && (
+ <div className={`status ${state.statusKind}`} style={{ margin: '10px 0', padding: '10px', border: '1px solid #ccc' }}>
+ <p>{state.statusMsg}</p>
+ {state.statusLink && (
+ <a href={`https://etherscan.io/tx/${state.statusLink}`} target="_blank" rel="noopener noreferrer">
+ View on Explorer
+ </a>
+ )}
+ </div>
+ )}
 
-   {/* Claim Button - FIXED */}
-   <button
-    onClick={async (e) => {
-     if (!state.connected) {
-      try {
-       await open(); 
-      } catch (err) {
-       console.error('Failed to open wallet modal:', err);
-       setStatus('error', 'Could not open wallet. Please try again.');
-      }
-     } else {
-      claim();
-     }
-     addRipple(e);
-    }}
-    disabled={state.claiming || state.claimed}
-    style={{
-     padding: '10px 20px',
-     fontSize: '16px',
-     cursor: state.claiming || state.claimed ? 'not-allowed' : 'pointer',
-     backgroundColor: state.claimed ? '#4CAF50' : '#007BFF',
-     color: 'white',
-     border: 'none',
-     borderRadius: '5px'
-    }}
-   >
-    {state.buttonLabel}
-   </button>
-  </div>
+ {/* Micro Text */}
+ <p style={{ fontSize: '12px', color: '#666' }}>{updateMicro()}</p>
+
+ {/* Wallet Pill */}
+ {renderPill()}
+
+ {/* Claim Button - FIXED */}
+ <button
+ onClick={async (e) => {
+ if (!state.connected) {
+ // Force open the modal
+ try {
+ await open(); 
+ } catch (err) {
+ console.error('Failed to open wallet modal:', err);
+ setStatus('error', 'Could not open wallet. Please try again.');
+ }
+ } else {
+ // If already connected, run the claim logic
+ claim();
+ }
+ addRipple(e);
+ }}
+ disabled={state.claiming || state.claimed}
+ style={{
+ padding: '10px 20px',
+ fontSize: '16px',
+ cursor: state.claiming || state.claimed ? 'not-allowed' : 'pointer',
+ backgroundColor: state.claimed ? '#4CAF50' : '#007BFF',
+ color: 'white',
+ border: 'none',
+ borderRadius: '5px'
+ }}
+ >
+ {state.buttonLabel}
+ </button>
+ </div>
  );
-}
 
 // Main Exported Component with Provider Wrapper
 export default function TeslaClaimApp() {
