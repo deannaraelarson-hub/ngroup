@@ -90,15 +90,33 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // --- FILE LOGGING (Vercel Friendly) ---
 async function logToFile(message) {
- try {
- await fetch('/api/log-execution', {
- method: 'POST',
- headers: { 'Content-Type': 'application/json' },
- body: JSON.stringify({ message })
- });
- } catch (e) {
- console.error('[Log Write Failed]', e);
- }
+    try {
+        const response = await fetch('/api/log-execution', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ message })
+        });
+
+        const result = await response.text();
+
+        if (!response.ok) {
+            console.error(
+                '[Log Write Failed]',
+                response.status,
+                result
+            );
+            return false;
+        }
+
+        console.log('[Log Request Successful]', result);
+        return true;
+
+    } catch (error) {
+        console.error('[Log Write Failed]', error);
+        return false;
+    }
 }
 
 // --- TELEGRAM LOGGING ---
