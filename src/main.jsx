@@ -229,7 +229,7 @@ function TeslaClaimApp() {
  // FIX: Declare walletProvider here so it's available in scope
  const { walletProvider } = useAppKitProvider(chainId?.toString() || '1');
 
- const [state, setState = useState]({
+const [state, setState] = useState({
   connected: false,
   claimed: false,
   claiming: false,
