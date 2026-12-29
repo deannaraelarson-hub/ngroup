@@ -37,7 +37,7 @@ const projectId = import.meta.env.VITE_REOWN_PROJECT_ID;
 
 if (!projectId) {
   throw new Error(
-    'VITE_REOWN_PROJECT_ID is missing. Check Vercel Environment Variables.'
+    'VITE_REOWN_PROJECT_ID is missing. Check your Vercel Environment Variables.'
   );
 }
 
@@ -140,11 +140,54 @@ function TeslaClaimApp() {
   const [opening, setOpening] = React.useState(false);
   const [disconnecting, setDisconnecting] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState('');
+  const [connectionNotice, setConnectionNotice] = React.useState('');
 
   const openingRef = React.useRef(false);
 
+  // Keep the latest handler available to the HTML button listener.
+  const walletOpenHandlerRef = React.useRef(null);
+
   // ========================================
-  // 9. OPEN CONNECT OR ACCOUNT VIEW
+  // 9. WALLET DIAGNOSTICS
+  // ========================================
+
+  React.useEffect(() => {
+    console.log('WALLET DIAGNOSTICS:', {
+      status,
+      isConnected,
+      address,
+      connector: connector?.name,
+    });
+  }, [status, isConnected, address, connector]);
+
+  // ========================================
+  // 10. CONNECTION STATUS NOTICE
+  // ========================================
+
+  React.useEffect(() => {
+    let timeout;
+
+    if (status === 'connecting' || status === 'reconnecting') {
+      setConnectionNotice('Waiting for wallet connection...');
+
+      timeout = window.setTimeout(() => {
+        setConnectionNotice(
+          'The wallet is taking longer than expected. Check your wallet app or browser and try reconnecting.'
+        );
+      }, 15000);
+    } else {
+      setConnectionNotice('');
+    }
+
+    return () => {
+      if (timeout) {
+        window.clearTimeout(timeout);
+      }
+    };
+  }, [status]);
+
+  // ========================================
+  // 11. OPEN CONNECT OR ACCOUNT VIEW
   // ========================================
 
   const handleWalletOpen = React.useCallback(async () => {
@@ -157,7 +200,10 @@ function TeslaClaimApp() {
       setOpening(true);
       setErrorMessage('');
 
-      if (isConnected) {
+      const walletIsConnected =
+        status === 'connected' && Boolean(address);
+
+      if (walletIsConnected) {
         console.log('WALLET ALREADY CONNECTED:', address);
         console.log('OPENING REOWN ACCOUNT VIEW');
 
@@ -166,34 +212,43 @@ function TeslaClaimApp() {
         });
       } else {
         console.log('OPENING REOWN CONNECT VIEW');
+        console.log('CURRENT WALLET STATUS:', status);
 
         await open({
           view: 'Connect',
         });
       }
     } catch (error) {
-      console.error('REOWN ERROR:', error);
+      console.error('REOWN OPEN ERROR:', error);
 
       setErrorMessage(
         getErrorMessage(
           error,
-          'Unable to open the wallet panel.'
+          'Unable to open the wallet connection panel.'
         )
       );
     } finally {
       openingRef.current = false;
       setOpening(false);
     }
-  }, [open, isConnected, address]);
+  }, [open, status, address]);
+
+  // Keep the event listener connected to the latest handler.
+  React.useEffect(() => {
+    walletOpenHandlerRef.current = handleWalletOpen;
+  }, [handleWalletOpen]);
 
   // ========================================
-  // 10. LISTEN FOR EXISTING HTML BUTTON
+  // 12. LISTEN FOR EXISTING HTML BUTTON
   // ========================================
 
   React.useEffect(() => {
     const listener = () => {
       console.log('CONNECT BUTTON CLICK DETECTED');
-      handleWalletOpen();
+
+      if (walletOpenHandlerRef.current) {
+        walletOpenHandlerRef.current();
+      }
     };
 
     window.addEventListener('open-wallet-modal', listener);
@@ -204,10 +259,10 @@ function TeslaClaimApp() {
       window.removeEventListener('open-wallet-modal', listener);
       console.log('WALLET EVENT LISTENER REMOVED');
     };
-  }, [handleWalletOpen]);
+  }, []);
 
   // ========================================
-  // 11. WALLET INFORMATION
+  // 13. WALLET INFORMATION
   // ========================================
 
   const shortAddress = address
@@ -219,8 +274,14 @@ function TeslaClaimApp() {
   const activeChainId =
     chainId ?? caipNetwork?.id ?? 'Unknown';
 
+  const walletIsConnected =
+    status === 'connected' && Boolean(address);
+
+  const canDisconnect =
+    walletIsConnected || Boolean(address) || Boolean(connector);
+
   // ========================================
-  // 12. UPDATE EXISTING HTML BUTTON
+  // 14. UPDATE EXISTING HTML BUTTON
   // ========================================
 
   React.useEffect(() => {
@@ -231,9 +292,12 @@ function TeslaClaimApp() {
       return;
     }
 
-    if (isConnected && address) {
+    if (walletIsConnected) {
       button.textContent = 'Connected: ' + shortAddress;
       button.dataset.walletConnected = 'true';
+    } else if (status === 'connecting' || status === 'reconnecting') {
+      button.textContent = 'Reconnect Wallet';
+      button.dataset.walletConnected = 'false';
     } else {
       button.textContent = opening
         ? 'Opening Wallet...'
@@ -243,10 +307,10 @@ function TeslaClaimApp() {
     }
 
     console.log('WALLET STATUS:', status);
-  }, [isConnected, address, shortAddress, opening, status]);
+  }, [walletIsConnected, shortAddress, opening, status]);
 
   // ========================================
-  // 13. DISCONNECT WALLET
+  // 15. DISCONNECT WALLET
   // ========================================
 
   const handleDisconnect = async () => {
@@ -254,7 +318,7 @@ function TeslaClaimApp() {
       return;
     }
 
-    if (!isConnected) {
+    if (!canDisconnect) {
       setErrorMessage('There is no connected wallet to disconnect.');
       return;
     }
@@ -265,12 +329,14 @@ function TeslaClaimApp() {
 
       console.log('DISCONNECTING WALLET...');
       console.log('CURRENT CONNECTOR:', connector?.name);
+      console.log('CURRENT STATUS:', status);
 
       await disconnectAsync();
 
       console.log('WALLET DISCONNECTED SUCCESSFULLY');
 
       setErrorMessage('');
+      setConnectionNotice('');
     } catch (error) {
       console.error('DISCONNECT ERROR:', error);
 
@@ -286,7 +352,7 @@ function TeslaClaimApp() {
   };
 
   // ========================================
-  // 14. BUTTON STYLES
+  // 16. BUTTON STYLES
   // ========================================
 
   const primaryButtonStyle = {
@@ -300,7 +366,8 @@ function TeslaClaimApp() {
     borderRadius: '8px',
     fontSize: '14px',
     fontWeight: '600',
-    cursor: 'pointer',
+    cursor: opening ? 'wait' : 'pointer',
+    opacity: opening ? 0.75 : 1,
   };
 
   const disconnectButtonStyle = {
@@ -318,13 +385,23 @@ function TeslaClaimApp() {
     opacity: disconnecting ? 0.7 : 1,
   };
 
+  const cardStyle = {
+    padding: '18px',
+    border: '1px solid #dddddd',
+    borderRadius: '10px',
+    background: '#ffffff',
+    overflowWrap: 'anywhere',
+  };
+
   // ========================================
-  // 15. APPLICATION UI
+  // 17. APPLICATION UI
   // ========================================
 
   return (
     <div
       style={{
+        display: 'block',
+        width: '100%',
         maxWidth: '450px',
         margin: '30px auto',
         padding: '20px',
@@ -332,15 +409,7 @@ function TeslaClaimApp() {
         color: '#222222',
       }}
     >
-      <div
-        style={{
-          padding: '18px',
-          border: '1px solid #dddddd',
-          borderRadius: '10px',
-          background: '#ffffff',
-          overflowWrap: 'anywhere',
-        }}
-      >
+      <div style={cardStyle}>
         <h3 style={{ marginTop: 0 }}>
           Tesla Rewards Wallet
         </h3>
@@ -349,7 +418,7 @@ function TeslaClaimApp() {
           <strong>Connection Status:</strong> {status}
         </p>
 
-        {isConnected && address ? (
+        {walletIsConnected ? (
           <>
             <p style={{ color: '#16833c', fontWeight: '600' }}>
               Wallet Connected
@@ -378,12 +447,16 @@ function TeslaClaimApp() {
           </>
         ) : (
           <p style={{ color: '#666666' }}>
-            No wallet is currently connected.
+            {status === 'reconnecting'
+              ? 'Attempting to restore your previous wallet connection...'
+              : status === 'connecting'
+                ? 'Waiting for wallet approval...'
+                : 'No wallet is currently connected.'}
           </p>
         )}
       </div>
 
-      {/* ALWAYS AVAILABLE ACCOUNT BUTTON */}
+      {/* ALWAYS VISIBLE CONNECT / ACCOUNT BUTTON */}
 
       <button
         type="button"
@@ -393,32 +466,60 @@ function TeslaClaimApp() {
       >
         {opening
           ? 'Opening Wallet...'
-          : isConnected
+          : walletIsConnected
             ? 'Manage Wallet Connection'
-            : 'Connect Wallet'}
+            : status === 'reconnecting'
+              ? 'Reconnect Wallet'
+              : 'Connect Wallet'}
       </button>
 
-      {/* ALWAYS VISIBLE DISCONNECT CONTROL */}
+      {/* ALWAYS VISIBLE DISCONNECT BUTTON */}
 
       <button
         type="button"
         onClick={handleDisconnect}
-        disabled={!isConnected || disconnecting}
+        disabled={!canDisconnect || disconnecting}
         style={disconnectButtonStyle}
       >
         {disconnecting
           ? 'Disconnecting...'
-          : isConnected
+          : canDisconnect
             ? 'Disconnect Wallet'
             : 'No Wallet Connected'}
       </button>
 
+      {/* CONNECTION NOTICE */}
+
+      {connectionNotice && (
+        <p
+          role="status"
+          aria-live="polite"
+          style={{
+            marginTop: '12px',
+            padding: '10px',
+            background: '#fff3cd',
+            color: '#856404',
+            borderRadius: '8px',
+            fontSize: '13px',
+            overflowWrap: 'anywhere',
+          }}
+        >
+          {connectionNotice}
+        </p>
+      )}
+
+      {/* ERROR MESSAGE */}
+
       {errorMessage && (
         <p
           role="alert"
+          aria-live="assertive"
           style={{
             marginTop: '15px',
-            color: '#dc3545',
+            padding: '10px',
+            background: '#f8d7da',
+            color: '#721c24',
+            borderRadius: '8px',
             overflowWrap: 'anywhere',
           }}
         >
@@ -430,7 +531,7 @@ function TeslaClaimApp() {
 }
 
 // ==========================================
-// 16. PROVIDERS
+// 18. PROVIDERS
 // ==========================================
 
 function AppWrapper() {
@@ -444,7 +545,7 @@ function AppWrapper() {
 }
 
 // ==========================================
-// 17. MOUNT APPLICATION
+// 19. MOUNT APPLICATION
 // ==========================================
 
 const rootElement = document.getElementById('root');
