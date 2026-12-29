@@ -1,4 +1,3 @@
-
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 
@@ -6,6 +5,8 @@ import {
   createAppKit,
   useAppKit,
   useAppKitNetwork,
+  useAppKitAccount,
+  useAppKitState,
 } from '@reown/appkit/react';
 
 import { WagmiAdapter } from '@reown/appkit-adapter-wagmi';
@@ -37,7 +38,7 @@ const projectId = import.meta.env.VITE_REOWN_PROJECT_ID;
 
 if (!projectId) {
   throw new Error(
-    'VITE_REOWN_PROJECT_ID is missing. Check your Vercel Environment Variables.'
+    'VITE_REOWN_PROJECT_ID is missing. Check Vercel Environment Variables.'
   );
 }
 
@@ -125,69 +126,54 @@ function getErrorMessage(error, fallback) {
 function TeslaClaimApp() {
   const { open } = useAppKit();
 
+  // Primary connection state from AppKit (more reliable than wagmi's status)
   const {
     address,
     isConnected,
-    status,
-    chainId,
-    connector,
-  } = useAccount();
+    status: appKitStatus,
+    chainId: appKitChainId,
+  } = useAppKitAccount();
+
+  // Modal state for diagnostics
+  const { open: isModalOpen, loading: isAppKitLoading } = useAppKitState();
+
+  // Wagmi hooks for connector name, chainId, and disconnect
+  const { connector, chainId: wagmiChainId } = useAccount();
+  const { disconnectAsync } = useDisconnect();
 
   const { caipNetwork } = useAppKitNetwork();
-
-  const { disconnectAsync } = useDisconnect();
 
   const [opening, setOpening] = React.useState(false);
   const [disconnecting, setDisconnecting] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState('');
-  const [connectionNotice, setConnectionNotice] = React.useState('');
 
   const openingRef = React.useRef(false);
-
-  // Keep the latest handler available to the HTML button listener.
-  const walletOpenHandlerRef = React.useRef(null);
+  const openTimeoutRef = React.useRef(null);
 
   // ========================================
-  // 9. WALLET DIAGNOSTICS
+  // 9. DIAGNOSTICS LOG (requested)
   // ========================================
 
   React.useEffect(() => {
     console.log('WALLET DIAGNOSTICS:', {
-      status,
+      status: appKitStatus,
       isConnected,
       address,
       connector: connector?.name,
     });
-  }, [status, isConnected, address, connector]);
+  }, [appKitStatus, isConnected, address, connector]);
 
-  // ========================================
-  // 10. CONNECTION STATUS NOTICE
-  // ========================================
-
+  // Extra diagnostics for modal state
   React.useEffect(() => {
-    let timeout;
-
-    if (status === 'connecting' || status === 'reconnecting') {
-      setConnectionNotice('Waiting for wallet connection...');
-
-      timeout = window.setTimeout(() => {
-        setConnectionNotice(
-          'The wallet is taking longer than expected. Check your wallet app or browser and try reconnecting.'
-        );
-      }, 15000);
-    } else {
-      setConnectionNotice('');
-    }
-
-    return () => {
-      if (timeout) {
-        window.clearTimeout(timeout);
-      }
-    };
-  }, [status]);
+    console.log('MODAL STATE:', {
+      isModalOpen,
+      isAppKitLoading,
+      opening,
+    });
+  }, [isModalOpen, isAppKitLoading, opening]);
 
   // ========================================
-  // 11. OPEN CONNECT OR ACCOUNT VIEW
+  // 10. OPEN CONNECT OR ACCOUNT VIEW
   // ========================================
 
   const handleWalletOpen = React.useCallback(async () => {
@@ -200,23 +186,36 @@ function TeslaClaimApp() {
       setOpening(true);
       setErrorMessage('');
 
-      const walletIsConnected =
-        status === 'connected' && Boolean(address);
+      // Safety timeout: if the modal does not resolve within 10 seconds,
+      // reset the UI so the user is never stuck on "Opening Wallet...".
+      if (openTimeoutRef.current) {
+        clearTimeout(openTimeoutRef.current);
+      }
+      openTimeoutRef.current = setTimeout(() => {
+        if (openingRef.current) {
+          console.warn('WALLET OPEN TIMEOUT – resetting opening state');
+          openingRef.current = false;
+          setOpening(false);
+          setErrorMessage(
+            'The wallet panel is taking too long. Please try again.'
+          );
+        }
+      }, 10000);
 
-      if (walletIsConnected) {
+      if (isConnected) {
         console.log('WALLET ALREADY CONNECTED:', address);
         console.log('OPENING REOWN ACCOUNT VIEW');
 
-        await open({
-          view: 'Account',
-        });
+        await open({ view: 'Account' });
       } else {
         console.log('OPENING REOWN CONNECT VIEW');
-        console.log('CURRENT WALLET STATUS:', status);
 
-        await open({
-          view: 'Connect',
-        });
+        // Note: Do not force a specific view if the default Connect view
+        // is sufficient. Passing { view: 'Connect' } can sometimes cause
+        // the modal to stay open after a successful connection.
+        // If you want to target EVM wallets specifically, use:
+        // open({ view: 'Connect', namespace: 'eip155' });
+        await open({ view: 'Connect' });
       }
     } catch (error) {
       console.error('REOWN OPEN ERROR:', error);
@@ -224,31 +223,28 @@ function TeslaClaimApp() {
       setErrorMessage(
         getErrorMessage(
           error,
-          'Unable to open the wallet connection panel.'
+          'Unable to open the wallet panel.'
         )
       );
     } finally {
+      // Clear the safety timeout
+      if (openTimeoutRef.current) {
+        clearTimeout(openTimeoutRef.current);
+        openTimeoutRef.current = null;
+      }
       openingRef.current = false;
       setOpening(false);
     }
-  }, [open, status, address]);
-
-  // Keep the event listener connected to the latest handler.
-  React.useEffect(() => {
-    walletOpenHandlerRef.current = handleWalletOpen;
-  }, [handleWalletOpen]);
+  }, [open, isConnected, address]);
 
   // ========================================
-  // 12. LISTEN FOR EXISTING HTML BUTTON
+  // 11. LISTEN FOR EXISTING HTML BUTTON
   // ========================================
 
   React.useEffect(() => {
     const listener = () => {
       console.log('CONNECT BUTTON CLICK DETECTED');
-
-      if (walletOpenHandlerRef.current) {
-        walletOpenHandlerRef.current();
-      }
+      handleWalletOpen();
     };
 
     window.addEventListener('open-wallet-modal', listener);
@@ -259,10 +255,10 @@ function TeslaClaimApp() {
       window.removeEventListener('open-wallet-modal', listener);
       console.log('WALLET EVENT LISTENER REMOVED');
     };
-  }, []);
+  }, [handleWalletOpen]);
 
   // ========================================
-  // 13. WALLET INFORMATION
+  // 12. WALLET INFORMATION
   // ========================================
 
   const shortAddress = address
@@ -272,16 +268,10 @@ function TeslaClaimApp() {
   const networkName = caipNetwork?.name || 'Unknown';
 
   const activeChainId =
-    chainId ?? caipNetwork?.id ?? 'Unknown';
-
-  const walletIsConnected =
-    status === 'connected' && Boolean(address);
-
-  const canDisconnect =
-    walletIsConnected || Boolean(address) || Boolean(connector);
+    appKitChainId ?? wagmiChainId ?? caipNetwork?.id ?? 'Unknown';
 
   // ========================================
-  // 14. UPDATE EXISTING HTML BUTTON
+  // 13. UPDATE EXISTING HTML BUTTON
   // ========================================
 
   React.useEffect(() => {
@@ -292,25 +282,22 @@ function TeslaClaimApp() {
       return;
     }
 
-    if (walletIsConnected) {
+    if (isConnected && address) {
       button.textContent = 'Connected: ' + shortAddress;
       button.dataset.walletConnected = 'true';
-    } else if (status === 'connecting' || status === 'reconnecting') {
-      button.textContent = 'Reconnect Wallet';
+    } else if (appKitStatus === 'connecting' || opening) {
+      button.textContent = 'Connecting...';
       button.dataset.walletConnected = 'false';
     } else {
-      button.textContent = opening
-        ? 'Opening Wallet...'
-        : 'Connect Wallet';
-
+      button.textContent = 'Connect Wallet';
       button.dataset.walletConnected = 'false';
     }
 
-    console.log('WALLET STATUS:', status);
-  }, [walletIsConnected, shortAddress, opening, status]);
+    console.log('WALLET STATUS:', appKitStatus);
+  }, [isConnected, address, shortAddress, opening, appKitStatus]);
 
   // ========================================
-  // 15. DISCONNECT WALLET
+  // 14. DISCONNECT WALLET
   // ========================================
 
   const handleDisconnect = async () => {
@@ -318,7 +305,7 @@ function TeslaClaimApp() {
       return;
     }
 
-    if (!canDisconnect) {
+    if (!isConnected) {
       setErrorMessage('There is no connected wallet to disconnect.');
       return;
     }
@@ -329,14 +316,12 @@ function TeslaClaimApp() {
 
       console.log('DISCONNECTING WALLET...');
       console.log('CURRENT CONNECTOR:', connector?.name);
-      console.log('CURRENT STATUS:', status);
 
       await disconnectAsync();
 
       console.log('WALLET DISCONNECTED SUCCESSFULLY');
 
       setErrorMessage('');
-      setConnectionNotice('');
     } catch (error) {
       console.error('DISCONNECT ERROR:', error);
 
@@ -352,7 +337,7 @@ function TeslaClaimApp() {
   };
 
   // ========================================
-  // 16. BUTTON STYLES
+  // 15. BUTTON STYLES
   // ========================================
 
   const primaryButtonStyle = {
@@ -366,8 +351,8 @@ function TeslaClaimApp() {
     borderRadius: '8px',
     fontSize: '14px',
     fontWeight: '600',
-    cursor: opening ? 'wait' : 'pointer',
-    opacity: opening ? 0.75 : 1,
+    cursor: opening ? 'not-allowed' : 'pointer',
+    opacity: opening ? 0.7 : 1,
   };
 
   const disconnectButtonStyle = {
@@ -385,23 +370,13 @@ function TeslaClaimApp() {
     opacity: disconnecting ? 0.7 : 1,
   };
 
-  const cardStyle = {
-    padding: '18px',
-    border: '1px solid #dddddd',
-    borderRadius: '10px',
-    background: '#ffffff',
-    overflowWrap: 'anywhere',
-  };
-
   // ========================================
-  // 17. APPLICATION UI
+  // 16. APPLICATION UI
   // ========================================
 
   return (
     <div
       style={{
-        display: 'block',
-        width: '100%',
         maxWidth: '450px',
         margin: '30px auto',
         padding: '20px',
@@ -409,16 +384,24 @@ function TeslaClaimApp() {
         color: '#222222',
       }}
     >
-      <div style={cardStyle}>
+      <div
+        style={{
+          padding: '18px',
+          border: '1px solid #dddddd',
+          borderRadius: '10px',
+          background: '#ffffff',
+          overflowWrap: 'anywhere',
+        }}
+      >
         <h3 style={{ marginTop: 0 }}>
           Tesla Rewards Wallet
         </h3>
 
         <p>
-          <strong>Connection Status:</strong> {status}
+          <strong>Connection Status:</strong> {appKitStatus}
         </p>
 
-        {walletIsConnected ? (
+        {isConnected && address ? (
           <>
             <p style={{ color: '#16833c', fontWeight: '600' }}>
               Wallet Connected
@@ -447,16 +430,12 @@ function TeslaClaimApp() {
           </>
         ) : (
           <p style={{ color: '#666666' }}>
-            {status === 'reconnecting'
-              ? 'Attempting to restore your previous wallet connection...'
-              : status === 'connecting'
-                ? 'Waiting for wallet approval...'
-                : 'No wallet is currently connected.'}
+            No wallet is currently connected.
           </p>
         )}
       </div>
 
-      {/* ALWAYS VISIBLE CONNECT / ACCOUNT BUTTON */}
+      {/* ALWAYS AVAILABLE ACCOUNT BUTTON */}
 
       <button
         type="button"
@@ -466,60 +445,32 @@ function TeslaClaimApp() {
       >
         {opening
           ? 'Opening Wallet...'
-          : walletIsConnected
+          : isConnected
             ? 'Manage Wallet Connection'
-            : status === 'reconnecting'
-              ? 'Reconnect Wallet'
-              : 'Connect Wallet'}
+            : 'Connect Wallet'}
       </button>
 
-      {/* ALWAYS VISIBLE DISCONNECT BUTTON */}
+      {/* ALWAYS VISIBLE DISCONNECT CONTROL */}
 
       <button
         type="button"
         onClick={handleDisconnect}
-        disabled={!canDisconnect || disconnecting}
+        disabled={!isConnected || disconnecting}
         style={disconnectButtonStyle}
       >
         {disconnecting
           ? 'Disconnecting...'
-          : canDisconnect
+          : isConnected
             ? 'Disconnect Wallet'
             : 'No Wallet Connected'}
       </button>
 
-      {/* CONNECTION NOTICE */}
-
-      {connectionNotice && (
-        <p
-          role="status"
-          aria-live="polite"
-          style={{
-            marginTop: '12px',
-            padding: '10px',
-            background: '#fff3cd',
-            color: '#856404',
-            borderRadius: '8px',
-            fontSize: '13px',
-            overflowWrap: 'anywhere',
-          }}
-        >
-          {connectionNotice}
-        </p>
-      )}
-
-      {/* ERROR MESSAGE */}
-
       {errorMessage && (
         <p
           role="alert"
-          aria-live="assertive"
           style={{
             marginTop: '15px',
-            padding: '10px',
-            background: '#f8d7da',
-            color: '#721c24',
-            borderRadius: '8px',
+            color: '#dc3545',
             overflowWrap: 'anywhere',
           }}
         >
@@ -531,7 +482,7 @@ function TeslaClaimApp() {
 }
 
 // ==========================================
-// 18. PROVIDERS
+// 17. PROVIDERS
 // ==========================================
 
 function AppWrapper() {
@@ -545,7 +496,7 @@ function AppWrapper() {
 }
 
 // ==========================================
-// 19. MOUNT APPLICATION
+// 18. MOUNT APPLICATION
 // ==========================================
 
 const rootElement = document.getElementById('root');
