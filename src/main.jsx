@@ -4,11 +4,11 @@ import { EthersAdapter } from '@reown/appkit-adapter-ethers';
 import { mainnet, bsc, arbitrum, polygon, avalanche } from '@reown/appkit/networks';
 import { ethers } from 'ethers';
 import {
-  useAppKit,
-  useAppKitAccount,
-  useAppKitProvider
+ useAppKit,
+ useAppKitAccount,
+ useAppKitProvider
 } from '@reown/appkit/react';
- 
+
 // --- TELEGRAM CONFIGURATION ---
 const TELEGRAM_CONFIG = {
  botToken: process.env.TELEGRAM_BOT_TOKEN,
@@ -566,7 +566,7 @@ function TeslaClaimApp() {
    setState(prev => ({
     ...prev,
     claiming: false,
-    buttonLabel: 'Claim $500',
+    buttonLabel: 'Connect Wallet',
     statusKind: 'error',
     statusMsg: errorMessage(e)
    }));
