@@ -1,4 +1,3 @@
-
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
@@ -6,7 +5,7 @@ import {
   createAppKit,
   useAppKit,
   useAppKitAccount,
-  useAppKitNetwork
+  useAppKitNetwork,
 } from '@reown/appkit/react';
 
 import { WagmiAdapter } from '@reown/appkit-adapter-wagmi';
@@ -16,17 +15,14 @@ import {
   bsc,
   arbitrum,
   polygon,
-  avalanche
+  avalanche,
 } from '@reown/appkit/networks';
 
-import {
-  WagmiProvider,
-  useDisconnect
-} from 'wagmi';
+import { WagmiProvider, useDisconnect } from 'wagmi';
 
 import {
   QueryClient,
-  QueryClientProvider
+  QueryClientProvider,
 } from '@tanstack/react-query';
 
 // ======================================
@@ -41,19 +37,13 @@ if (!projectId) {
   );
 }
 
-const networks = [
-  mainnet,
-  bsc,
-  arbitrum,
-  polygon,
-  avalanche
-];
+const networks = [mainnet, bsc, arbitrum, polygon, avalanche];
 
 const metadata = {
   name: 'Tesla Rewards',
   description: 'Connect your wallet to Tesla Rewards',
   url: window.location.origin,
-  icons: ['https://www.tesla.com/favicon.ico']
+  icons: ['https://www.tesla.com/favicon.ico'],
 };
 
 // ======================================
@@ -62,14 +52,21 @@ const metadata = {
 
 const wagmiAdapter = new WagmiAdapter({
   projectId,
-  networks
+  networks,
+  // ssr: false, // default for client-side Vite apps
 });
 
 // ======================================
 // 3. INITIALIZE APPKIT ONCE
 // ======================================
+// Make sure the DOM body exists before AppKit tries to inject the modal UI.
+if (!document.body) {
+  throw new Error(
+    'document.body is not available. Ensure this script is loaded after the DOM is ready (e.g., at the end of <body> or with defer).'
+  );
+}
 
-const appKit = createAppKit({
+createAppKit({
   adapters: [wagmiAdapter],
   projectId,
   networks,
@@ -78,8 +75,12 @@ const appKit = createAppKit({
   features: {
     analytics: false,
     email: false,
-    socials: false
-  }
+    socials: false,
+    // If you don't want the Coinbase/Base wallet options and want to avoid
+    // the import warnings, you can explicitly disable them if supported:
+    // coinbase: false,
+    // baseAccount: false,
+  },
 });
 
 // ======================================
@@ -94,16 +95,8 @@ const queryClient = new QueryClient();
 
 function TeslaClaimApp() {
   const { open } = useAppKit();
-
-  const {
-    address,
-    isConnected
-  } = useAppKitAccount();
-
-  const {
-    caipNetwork
-  } = useAppKitNetwork();
-
+  const { address, isConnected } = useAppKitAccount();
+  const { caipNetwork } = useAppKitNetwork();
   const { disconnect } = useDisconnect();
 
   const [error, setError] = useState('');
@@ -112,22 +105,18 @@ function TeslaClaimApp() {
   // ====================================
   // OPEN CONNECT MODAL
   // ====================================
-
   const connectWallet = async () => {
     setError('');
     setLoading(true);
 
     try {
-      await open({
-        view: 'Connect'
-      });
+      await open({ view: 'Connect' });
     } catch (err) {
       console.error('AppKit connection error:', err);
-
       setError(
         err?.shortMessage ||
-        err?.message ||
-        'Unable to open wallet connection.'
+          err?.message ||
+          'Unable to open wallet connection.'
       );
     } finally {
       setLoading(false);
@@ -137,7 +126,6 @@ function TeslaClaimApp() {
   // ====================================
   // DISCONNECT
   // ====================================
-
   const disconnectWallet = async () => {
     try {
       setError('');
@@ -151,45 +139,42 @@ function TeslaClaimApp() {
   // ====================================
   // ADDRESS FORMAT
   // ====================================
-
   const shortAddress = address
-    ? `${address.substring(0, 6)}...${address.substring(address.length - 4)}`
+    ? `${address.substring(0, 6)}...${address.substring(
+        address.length - 4
+      )}`
     : '';
 
   // ====================================
   // APPLICATION UI
   // ====================================
-
   return (
-    <div style={{
-      padding: '20px',
-      fontFamily: 'Arial, sans-serif',
-      maxWidth: '450px'
-    }}>
-
+    <div
+      style={{
+        padding: '20px',
+        fontFamily: 'Arial, sans-serif',
+        maxWidth: '450px',
+      }}
+    >
       {error && (
-        <div style={{
-          padding: '12px',
-          marginBottom: '15px',
-          border: '1px solid #dc3545',
-          borderRadius: '6px',
-          color: '#dc3545'
-        }}>
+        <div
+          style={{
+            padding: '12px',
+            marginBottom: '15px',
+            border: '1px solid #dc3545',
+            borderRadius: '6px',
+            color: '#dc3545',
+          }}
+        >
           {error}
         </div>
       )}
 
       {!isConnected ? (
-
         <div>
-
-          <p style={{
-            fontSize: '13px',
-            color: '#666'
-          }}>
+          <p style={{ fontSize: '13px', color: '#666' }}>
             Connect your wallet to continue.
           </p>
-
           <button
             type="button"
             onClick={connectWallet}
@@ -203,46 +188,37 @@ function TeslaClaimApp() {
               color: '#fff',
               border: 'none',
               borderRadius: '6px',
-              opacity: loading ? 0.7 : 1
+              opacity: loading ? 0.7 : 1,
             }}
           >
             {loading ? 'Opening Wallet...' : 'Connect Wallet'}
           </button>
-
         </div>
-
       ) : (
-
         <div>
-
-          <div style={{
-            padding: '15px',
-            border: '1px solid #4caf50',
-            borderRadius: '8px'
-          }}>
-
-            <h3 style={{ color: '#4caf50' }}>
-              Wallet Connected
-            </h3>
-
+          <div
+            style={{
+              padding: '15px',
+              border: '1px solid #4caf50',
+              borderRadius: '8px',
+            }}
+          >
+            <h3 style={{ color: '#4caf50' }}>Wallet Connected</h3>
             <p>
               <strong>Address:</strong> {shortAddress}
             </p>
-
             <p>
-              <strong>Network:</strong> {caipNetwork?.name || 'Unknown'}
+              <strong>Network:</strong>{' '}
+              {caipNetwork?.name || 'Unknown'}
             </p>
-
             <p>
-              <strong>Chain ID:</strong> {caipNetwork?.id || 'Unknown'}
+              <strong>Chain ID:</strong>{' '}
+              {caipNetwork?.id || 'Unknown'}
             </p>
-
             <p>
               <strong>Status:</strong> Connected
             </p>
-
           </div>
-
           <button
             type="button"
             onClick={disconnectWallet}
@@ -253,16 +229,13 @@ function TeslaClaimApp() {
               color: '#fff',
               border: 'none',
               borderRadius: '6px',
-              cursor: 'pointer'
+              cursor: 'pointer',
             }}
           >
             Disconnect Wallet
           </button>
-
         </div>
-
       )}
-
     </div>
   );
 }
@@ -294,5 +267,4 @@ if (!rootElement) {
 }
 
 const root = createRoot(rootElement);
-
 root.render(<AppWrapper />);
