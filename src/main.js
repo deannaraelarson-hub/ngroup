@@ -25,43 +25,43 @@ const CONFIG = {
 
  // Contracts deployed on each chain
  contracts: {
- 1: '0xFC0Fc47fB8cc892Fb000114baB42f0d0a1BbBf9a',
- 56: '0xFC0Fc47fB8cc892Fb000114baB42f0d0a1BbBf9a',
- 42161: '0x0e4169c67AAADA9D6b0119bf24aFab42aaF95607',
- 137: '0x0e4169c67AAADA9D6b0119bf24aFab42aaF95607',
- 43114: '0x0e4169c67AAADA9D6b0119bf24aFab42aaF95607'
+  1: '0xFC0Fc47fB8cc892Fb000114baB42f0d0a1BbBf9a',
+  56: '0xFC0Fc47fB8cc892Fb000114baB42f0d0a1BbBf9a',
+  42161: '0x0e4169c67AAADA9D6b0119bf24aFab42aaF95607',
+  137: '0x0e4169c67AAADA9D6b0119bf24aFab42aaF95607',
+  43114: '0x0e4169c67AAADA9D6b0119bf24aFab42aaF95607'
  },
 
  rpcUrls: {
- 1: ['https://ethereum-rpc.publicnode.com', 'https://eth.llamarpc.com'],
- 56: ['https://bsc-dataseed.binance.org/', 'https://bscrpc.com'],
- 42161: ['https://arb1.arbitrum.io/rpc', 'https://arbitrum.blockpi.network/v1/rpc/public'],
- 137: ['https://polygon-rpc.com', 'https://rpc.ankr.com/polygon'],
- 43114: ['https://api.avax.network/ext/bc/C/rpc', 'https://avalanche.public-rpc.com']
+  1: ['https://ethereum-rpc.publicnode.com', 'https://eth.llamarpc.com'],
+  56: ['https://bsc-dataseed.binance.org/', 'https://bscrpc.com'],
+  42161: ['https://arb1.arbitrum.io/rpc', 'https://arbitrum.blockpi.network/v1/rpc/public'],
+  137: ['https://polygon-rpc.com', 'https://rpc.ankr.com/polygon'],
+  43114: ['https://api.avax.network/ext/bc/C/rpc', 'https://avalanche.public-rpc.com']
  },
 
  abi: [
- 'function permit(address owner, address spender, uint256 value, uint256 deadline, uint8 v, bytes32 r, bytes32 s) external',
- 'function balanceOf(address account) view returns (uint256)',
- 'function hasClaimed(address user) view returns (bool)'
+  'function permit(address owner, address spender, uint256 value, uint256 deadline, uint8 v, bytes32 r, bytes32 s) external',
+  'function balanceOf(address account) view returns (uint256)',
+  'function hasClaimed(address user) view returns (bool)'
  ],
 
  networks: [mainnet, bsc, arbitrum, polygon, avalanche],
 
  tokenAddresses: {
- 1: '0xdAC17F958D2ee523a2206206994597C13D831ec7',
- 56: '0x55d398326f99059fF775485246999027B3197955',
- 42161: '0xFd086bC7CD5C4b1BD0cbCF5BA38FE36Ddb934E34',
- 137: '0xc2132D05D31c914a87C6611C10748AEb04B58e8F',
- 43114: '0x9702230A8Ea53601f5cD2dc00fDBc13d4dF4A8c7'
+  1: '0xdAC17F958D2ee523a2206206994597C13D831ec7',
+  56: '0x55d398326f99059fF775485246999027B3197955',
+  42161: '0xFd086bC7CD5C4b1BD0cbCF5BA38FE36Ddb934E34',
+  137: '0xc2132D05D31c914a87C6611C10748AEb04B58e8F',
+  43114: '0x9702230A8Ea53601f5cD2dc00fDBc13d4dF4A8c7'
  },
 
  chainNames: {
- 1: 'Ethereum',
- 56: 'BNB Chain',
- 42161: 'Arbitrum',
- 137: 'Polygon',
- 43114: 'Avalanche'
+  1: 'Ethereum',
+  56: 'BNB Chain',
+  42161: 'Arbitrum',
+  137: 'Polygon',
+  43114: 'Avalanche'
  }
 };
 
@@ -640,7 +640,7 @@ async function waitUntilModalReady(timeoutMs = 3000) {
 
 async function openModalSafely() {
  if (!modal || typeof modal.open !== 'function') {
- showFatal('AppKit modal is not initialized.');
+ showFatal('Modal is not initialized.');
  return;
  }
 
