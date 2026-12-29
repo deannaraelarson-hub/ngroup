@@ -37,7 +37,7 @@ const CONFIG = {
     56: 'https://bsc-dataseed.binance.org/',
     42161: 'https://arb1.arbitrum.io/rpc',
     137: 'https://polygon-rpc.com',
-    43114: 'https://avalanche.public-rpc.com'
+    43114: 'https://api.avax.network/ext/bc/C/rpc'
   },
 
   abi: [
