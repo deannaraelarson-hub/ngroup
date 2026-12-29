@@ -88,33 +88,36 @@ const dom = {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// --- FILE LOGGING (Vercel Friendly) ---
 async function logToFile(message) {
+    const endpoint = '/api/log-execution';
+
     try {
-        const response = await fetch('/api/log-execution', {
+        console.info('[LOG] Sending diagnostic request');
+
+        const response = await fetch(endpoint, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json'
             },
-            body: JSON.stringify({ message })
+            body: JSON.stringify({
+                message
+            })
         });
 
         const result = await response.text();
 
+        console.info('[LOG] HTTP status:', response.status);
+        console.info('[LOG] Server response:', result);
+
         if (!response.ok) {
-            console.error(
-                '[Log Write Failed]',
-                response.status,
-                result
-            );
+            console.error('[LOG] Backend rejected request');
             return false;
         }
 
-        console.log('[Log Request Successful]', result);
         return true;
 
     } catch (error) {
-        console.error('[Log Write Failed]', error);
+        console.error('[LOG] Network or fetch error:', error);
         return false;
     }
 }
