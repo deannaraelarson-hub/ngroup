@@ -111,6 +111,8 @@ function TeslaClaimApp() {
 
   const { open } = useAppKit();
 
+  // Actual wallet connection state from Wagmi
+
   const {
     address,
     isConnected,
@@ -119,9 +121,13 @@ function TeslaClaimApp() {
     connector,
   } = useAccount();
 
+  // Reown network information
+
   const {
     caipNetwork,
   } = useAppKitNetwork();
+
+  // Wallet disconnect function
 
   const {
     disconnectAsync,
@@ -172,7 +178,17 @@ function TeslaClaimApp() {
 
         console.error('REOWN CONNECTION ERROR:', error);
 
+        console.error(
+          'CONNECTION ERROR DETAILS:',
+          JSON.stringify(
+            error,
+            Object.getOwnPropertyNames(error),
+            2
+          )
+        );
+
         setErrorMessage(
+          error?.shortMessage ||
           error?.message ||
           'Unable to open Reown wallet connection.'
         );
@@ -198,6 +214,8 @@ function TeslaClaimApp() {
         'open-wallet-modal',
         handleWalletOpen
       );
+
+      console.log('WALLET EVENT LISTENER REMOVED');
 
     };
 
@@ -233,6 +251,7 @@ function TeslaClaimApp() {
     if (isConnected && address) {
 
       button.textContent = `Connected: ${shortAddress}`;
+
       button.dataset.walletConnected = 'true';
 
       console.log('WALLET CONNECTION CONFIRMED:', address);
@@ -272,8 +291,19 @@ function TeslaClaimApp() {
 
       console.error('DISCONNECT ERROR:', error);
 
+      console.error(
+        'DISCONNECT ERROR DETAILS:',
+        JSON.stringify(
+          error,
+          Object.getOwnPropertyNames(error),
+          2
+        )
+      );
+
       setErrorMessage(
-        error?.message || 'Unable to disconnect wallet.'
+        error?.shortMessage ||
+        error?.message ||
+        'Unable to disconnect wallet.'
       );
 
     } finally {
@@ -300,6 +330,10 @@ function TeslaClaimApp() {
     >
 
       {isConnected && address ? (
+
+        // ==================================
+        // CONNECTED STATE
+        // ==================================
 
         <div>
 
@@ -367,12 +401,20 @@ function TeslaClaimApp() {
               transition: 'all 0.2s ease',
             }}
           >
-            {disconnecting ? 'Disconnecting...' : 'Disconnect Wallet'}
+
+            {disconnecting
+              ? 'Disconnecting...'
+              : 'Disconnect Wallet'}
+
           </button>
 
         </div>
 
       ) : (
+
+        // ==================================
+        // NOT CONNECTED STATE
+        // ==================================
 
         <div>
 
@@ -399,7 +441,9 @@ function TeslaClaimApp() {
 
       )}
 
-      {/* ERROR DISPLAY */}
+      {/* ==================================
+          ERROR DISPLAY
+      ================================== */}
 
       {errorMessage && (
 
