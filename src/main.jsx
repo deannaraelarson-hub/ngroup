@@ -618,14 +618,10 @@ function TeslaClaimApp() {
    {/* Claim Button */}
    <button
     onClick={(e) => {
+     // FIX: Always try to open if not connected, regardless of state.connected flag lag
      if (!state.connected) {
-      // Explicitly call open to ensure modal pops up
       if (open) {
        open();
-      } else {
-       // Fallback if open is not yet available
-       console.warn('Modal open function not ready, trying init again');
-       initAppKit().then(() => open());
       }
      } else {
       claim();
