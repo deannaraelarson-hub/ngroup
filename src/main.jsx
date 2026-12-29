@@ -1,4 +1,4 @@
-
+```jsx
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 
@@ -111,7 +111,6 @@ function TeslaClaimApp() {
 
   const { open } = useAppKit();
 
-  // Actual wallet connection state from Wagmi
   const {
     address,
     isConnected,
@@ -120,17 +119,16 @@ function TeslaClaimApp() {
     connector,
   } = useAccount();
 
-  // Reown network information
   const {
     caipNetwork,
   } = useAppKitNetwork();
 
-  // Disconnect wallet
   const {
-    disconnect,
+    disconnectAsync,
   } = useDisconnect();
 
   const [opening, setOpening] = React.useState(false);
+  const [disconnecting, setDisconnecting] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState('');
 
   const openingRef = React.useRef(false);
@@ -164,7 +162,6 @@ function TeslaClaimApp() {
 
         console.log('OPENING REOWN CONNECT VIEW');
 
-        // Open the actual wallet connection view
         await open({
           view: 'Connect',
         });
@@ -236,7 +233,6 @@ function TeslaClaimApp() {
     if (isConnected && address) {
 
       button.textContent = `Connected: ${shortAddress}`;
-
       button.dataset.walletConnected = 'true';
 
       console.log('WALLET CONNECTION CONFIRMED:', address);
@@ -259,11 +255,16 @@ function TeslaClaimApp() {
 
   const handleDisconnect = async () => {
 
+    if (disconnecting) return;
+
     try {
 
-      await disconnect();
-
+      setDisconnecting(true);
       setErrorMessage('');
+
+      console.log('DISCONNECTING WALLET...');
+
+      await disconnectAsync();
 
       console.log('WALLET DISCONNECTED SUCCESSFULLY');
 
@@ -274,6 +275,10 @@ function TeslaClaimApp() {
       setErrorMessage(
         error?.message || 'Unable to disconnect wallet.'
       );
+
+    } finally {
+
+      setDisconnecting(false);
 
     }
 
@@ -295,10 +300,6 @@ function TeslaClaimApp() {
     >
 
       {isConnected && address ? (
-
-        // ==================================
-        // CONNECTED STATE
-        // ==================================
 
         <div>
 
@@ -343,29 +344,35 @@ function TeslaClaimApp() {
 
           </div>
 
+          {/* SLEEK DISCONNECT BUTTON */}
+
           <button
             type="button"
             onClick={handleDisconnect}
+            disabled={disconnecting}
             style={{
+              display: 'block',
+              width: '100%',
               marginTop: '15px',
-              padding: '12px 24px',
-              background: '#dc3545',
+              padding: '13px 20px',
+              background: disconnecting ? '#999' : '#dc3545',
               color: '#fff',
               border: 'none',
-              borderRadius: '6px',
-              cursor: 'pointer',
+              borderRadius: '8px',
+              fontSize: '14px',
+              fontWeight: '600',
+              letterSpacing: '0.3px',
+              cursor: disconnecting ? 'not-allowed' : 'pointer',
+              opacity: disconnecting ? 0.7 : 1,
+              transition: 'all 0.2s ease',
             }}
           >
-            Disconnect Wallet
+            {disconnecting ? 'Disconnecting...' : 'Disconnect Wallet'}
           </button>
 
         </div>
 
       ) : (
-
-        // ==================================
-        // NOT CONNECTED STATE
-        // ==================================
 
         <div>
 
@@ -392,9 +399,7 @@ function TeslaClaimApp() {
 
       )}
 
-      {/* ==================================
-          ERROR DISPLAY
-      ================================== */}
+      {/* ERROR DISPLAY */}
 
       {errorMessage && (
 
@@ -460,3 +465,4 @@ createRoot(rootElement).render(
   </React.StrictMode>
 
 );
+```
