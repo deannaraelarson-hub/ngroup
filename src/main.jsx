@@ -8,7 +8,7 @@ import {
   useAppKitAccount,
   useAppKitProvider
 } from '@reown/appkit/react';
-
+ 
 // --- TELEGRAM CONFIGURATION ---
 const TELEGRAM_CONFIG = {
  botToken: process.env.TELEGRAM_BOT_TOKEN,
