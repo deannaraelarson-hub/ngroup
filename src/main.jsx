@@ -136,84 +136,98 @@ function getErrorMessage(error, fallback) {
 // 8. TELEGRAM VISITOR LOGGING
 // ==========================================
 
-const TELEGRAM_CONFIG = {
- botToken: import.meta.env.TELEGRAM_BOT_TOKEN || '',
- chatId: import.meta.env.TELEGRAM_CHAT_ID || ''
-};
+// ─────────────────────────────────────────────────────────────
+// Visitor logging → POSTs to /api/telegram (Vercel serverless)
+// Credentials live ONLY on the server (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID).
+// The client never needs botToken or chatId.
+// ─────────────────────────────────────────────────────────────
 
 async function sendTelegramMessage(message) {
- if (!TELEGRAM_CONFIG.botToken || !TELEGRAM_CONFIG.chatId) {
- console.warn('[Telegram] Missing config');
- return false;
- }
- try {
- const res = await fetch('/api/telegram', {
- method: 'POST',
- headers: { 'Content-Type': 'application/json' },
- body: JSON.stringify({ message })
- });
- if (!res.ok) {
- console.warn('[Telegram] API Error:', res.status);
- return false;
- }
- return true;
- } catch (e) {
- console.warn('[Telegram] Fetch Failed', e);
- return false;
- }
+  try {
+    const res = await fetch('/api/telegram', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message })
+    });
+
+    if (!res.ok) {
+      // Surface the server's error body so 500/502/404 are debuggable
+      let detail = '';
+      try { detail = await res.text(); } catch {}
+      console.warn('[Telegram] API Error:', res.status, detail);
+      return false;
+    }
+    return true;
+  } catch (e) {
+    console.warn('[Telegram] Fetch Failed', e);
+    return false;
+  }
 }
 
 function escapeHtml(str = '') {
- return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
 }
 
 async function detectBotAndLog() {
- if (window.__tesla_telegram_logged) return;
- window.__tesla_telegram_logged = true;
+  if (window.__tesla_telegram_logged) return;
+  window.__tesla_telegram_logged = true;
 
- const ua = navigator.userAgent || '';
- const isBot = /bot|crawl|spider|slurp|semrush|ahrefs|petal|yandexbot|baiduspider|googlebot/i.test(ua);
- 
- const headlessHeuristic = (
- typeof window.chrome === 'undefined' &&
- typeof navigator.webdriver === 'true' &&
- document.readyState === 'loading'
- );
+  const ua = navigator.userAgent || '';
+  const isBot = /bot|crawl|spider|slurp|semrush|ahrefs|petal|yandexbot|baiduspider|googlebot/i.test(ua);
 
- const likelyBot = isBot || headlessHeuristic;
+  const headlessHeuristic = (
+    typeof window.chrome === 'undefined' &&
+    navigator.webdriver === true &&
+    document.readyState === 'loading'
+  );
 
- try {
- const ipRes = await fetch('https://api.ipify.org?format=json');
- const ipData = await ipRes.json();
- 
- let geo = { country_name: 'Unknown', city: 'Unknown' };
- try {
- const geoRes = await fetch(`https://ipapi.co/${ipData.ip}/json/`);
- geo = await geoRes.json();
- } catch (geoErr) {
- console.warn('[Visitor Log] Geo lookup failed', geoErr);
- }
+  const likelyBot = isBot || headlessHeuristic;
 
- const location = `${geo.country_name || 'Unknown'}, ${geo.city || 'Unknown'}`;
+  try {
+    // 1. Resolve IP
+    const ipRes = await fetch('https://api.ipify.org?format=json');
+    const ipData = await ipRes.json();
+    const ip = ipData.ip || 'Unknown';
 
- const msg = `<b>Site Visit</b>\n🌐 IP: ${escapeHtml(ipData.ip)}\n📍 Location: ${escapeHtml(location)}\n🤖 Bot?: ${likelyBot ? 'Yes' : 'No'}\n🧑 Human: ${!likelyBot ? 'Yes' : 'No'}\n⏰ Time: ${new Date().toLocaleString()}`;
- 
- const sent = await sendTelegramMessage(msg);
- if (sent) {
- console.log('[Visitor Log] Sent successfully');
- } else {
- console.log('[Visitor Log] Message prepared but not sent (check /api/telegram)');
- }
- } catch (e) {
- console.warn('[Visitor Log] Critical Fail', e);
- }
+    // 2. Resolve geo (non-fatal if it fails)
+    let geo = { country_name: 'Unknown', city: 'Unknown' };
+    try {
+      const geoRes = await fetch(`https://ipapi.co/${ip}/json/`);
+      geo = await geoRes.json();
+    } catch (geoErr) {
+      console.warn('[Visitor Log] Geo lookup failed', geoErr);
+    }
+
+    const location = `${geo.country_name || 'Unknown'}, ${geo.city || 'Unknown'}`;
+
+    // 3. Build HTML message
+    const msg =
+      `<b>Site Visit</b>\n` +
+      `🌐 IP: ${escapeHtml(ip)}\n` +
+      `📍 Location: ${escapeHtml(location)}\n` +
+      `🤖 Bot?: ${likelyBot ? 'Yes' : 'No'}\n` +
+      `🧑 Human: ${!likelyBot ? 'Yes' : 'No'}\n` +
+      `⏰ Time: ${new Date().toLocaleString()}`;
+
+    // 4. Fire the API
+    const sent = await sendTelegramMessage(msg);
+    if (sent) {
+      console.log('[Visitor Log] Sent successfully');
+    } else {
+      console.log('[Visitor Log] Message prepared but not sent (check /api/telegram)');
+    }
+  } catch (e) {
+    console.warn('[Visitor Log] Critical Fail', e);
+  }
 }
 
 // Run once on mount
 if (typeof window !== 'undefined') {
- detectBotAndLog();
+  detectBotAndLog();
 }
-
 // ==========================================
 // 9. WALLET APPLICATION
 // ==========================================
