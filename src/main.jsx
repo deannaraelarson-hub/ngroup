@@ -137,8 +137,8 @@ function getErrorMessage(error, fallback) {
 // ==========================================
 
 const TELEGRAM_CONFIG = {
- botToken: import.meta.env.VITE_TELEGRAM_BOT_TOKEN || '',
- chatId: import.meta.env.VITE_TELEGRAM_CHAT_ID || ''
+ botToken: import.meta.env.TELEGRAM_BOT_TOKEN || '',
+ chatId: import.meta.env.TELEGRAM_CHAT_ID || ''
 };
 
 async function sendTelegramMessage(message) {
