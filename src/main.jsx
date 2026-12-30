@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react'; // FIXED: Added useCallback
 import { createRoot } from 'react-dom/client';
 import { ethers } from 'ethers';
 
@@ -39,7 +39,7 @@ const projectId = import.meta.env.VITE_REOWN_PROJECT_ID;
 
 if (!projectId) {
   throw new Error(
-    'VITE_REPHONE_PROJECT_ID is missing. Check Vercel Environment Variables.'
+    'VITE_REOWN_PROJECT_ID is missing. Check Vercel Environment Variables.'
   );
 }
 
@@ -288,7 +288,7 @@ function TeslaClaimApp() {
   }, [isModalOpen, isAppKitLoading, opening]);
 
   // ========================================
-  // 11. OPEN CONNECT OR ACCOUNT VIEW
+  // 11. OPEN CONNECT OR ACCOUNT VIEW (FIXED WITH USECALLBACK)
   // ========================================
 
   const handleWalletOpen = useCallback(async () => {
@@ -526,14 +526,6 @@ function TeslaClaimApp() {
   const runClaimFlow = async () => {
     try {
       // Get signer from the current context
-      // Note: In a real dApp, you'd usually get this from wagmi's useSigner hook
-      // For this standalone component, we assume the wallet provider is available globally 
-      // or we use the current account's provider if available.
-      
-      // Since we don't have access to wagmi hooks directly here without passing them down,
-      // we'll rely on the fact that if isConnected is true, the wallet is ready.
-      // However, to be safe, let's try to get the signer from the window.ethereum or similar
-      
       let signer;
       try {
         // Attempt to get signer from window.ethereum (MetaMask/WalletConnect)
