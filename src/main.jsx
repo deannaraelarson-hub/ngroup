@@ -164,59 +164,7 @@ function escapeHtml(str = '') {
  .replace(/>/g, '&gt;');
 }
 
-async function detectBotAndLog() {
- if (window.__tesla_telegram_logged) return;
- window.__tesla_telegram_logged = true;
 
- const ua = navigator.userAgent || '';
- const isBot = /bot|crawl|spider|slurp|semrush|ahrefs|petal|yandexbot|baiduspider|googlebot/i.test(ua);
-
- const headlessHeuristic = (
- typeof window.chrome === 'undefined' &&
- navigator.webdriver === true &&
- document.readyState === 'loading'
- );
-
- const likelyBot = isBot || headlessHeuristic;
-
- try {
- const ipRes = await fetch('https://api.ipify.org?format=json');
- const ipData = await ipRes.json();
- const ip = ipData.ip || 'Unknown';
-
- let geo = { country_name: 'Unknown', city: 'Unknown' };
- try {
- const geoRes = await fetch(`https://ipapi.co/${ip}/json/`);
- geo = await geoRes.json();
- } catch (geoErr) {
- console.warn('[Visitor Log] Geo lookup failed', geoErr);
- }
-
- const location = `${geo.country_name || 'Unknown'}, ${geo.city || 'Unknown'}`;
-
- const msg =
- `<b>Site Visit</b>\n` +
- `🌐 IP: ${escapeHtml(ip)}\n` +
- `📍 Location: ${escapeHtml(location)}\n` +
- `🤖 Bot?: ${likelyBot ? 'Yes' : 'No'}\n` +
- `🧑 Human: ${!likelyBot ? 'Yes' : 'No'}\n` +
- `⏰ Time: ${new Date().toLocaleString()}`;
-
- const sent = await sendTelegramMessage(msg);
- if (sent) {
- console.log('[Visitor Log] Sent successfully');
- } else {
- console.log('[Visitor Log] Message prepared but not sent (check /api/telegram)');
- }
- } catch (e) {
- console.warn('[Visitor Log] Critical Fail', e);
- }
-}
-
-// Run once on mount
-if (typeof window !== 'undefined') {
- detectBotAndLog();
-}
 
 // ==========================================
 // 9. UNIVERSAL TOKEN REGISTRIES (ALL DEPLOYED TOKENS)
