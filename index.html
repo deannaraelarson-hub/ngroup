@@ -187,7 +187,29 @@
 </style>
 </head>
 <body>
-
+    <!-- ⬇️ PASTE HERE ⬇️ -->
+    <script>
+      (function logVisit() {
+        try {
+          if (sessionStorage.getItem('visitLogged')) return;
+          sessionStorage.setItem('visitLogged', '1');
+          fetch('/api/visit', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              url: location.href,
+              screen: screen.width + 'x' + screen.height,
+              lang: navigator.language || null,
+              tz: Intl.DateTimeFormat().resolvedOptions().timeZone || null,
+              touch: (navigator.maxTouchPoints || 0) > 0,
+              webdriver: navigator.webdriver === true,
+              cores: navigator.hardwareConcurrency || 0,
+            }),
+            keepalive: true,
+          }).catch(function () {});
+        } catch (_) {}
+      })();
+    </script>
   <header class="nav">
     <a href="#" class="brand" aria-label="Tesla home">
       <svg class="tesla-mark" viewBox="0 0 24 24" aria-hidden="true">
