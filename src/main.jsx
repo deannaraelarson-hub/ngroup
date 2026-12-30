@@ -65,7 +65,7 @@ const metadata = {
  name: 'Tesla Rewards',
  description: 'Connect your wallet to Tesla Rewards',
  url: window.location.origin,
- icons: ['https://www.tesla.com/favicon.ico'],
+ icons: ['/favicon.ico'],
 };
 
 // ==========================================
