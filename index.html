@@ -206,20 +206,7 @@
       <span id="pillAddr">0x0000…0000</span>
     </button>
   </header>
-<!-- SPINNER OVERLAY -->
-<div id="claimSpinner" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(255,255,255,0.85); z-index:9999; display:flex; align-items:center; justify-content:center; flex-direction:column;">
-    <div class="spinner"></div>
-    <p style="margin-top:16px; font-family:'Inter',sans-serif; color:#171a20; font-weight:500;">Verifying & Claiming...</p>
-</div>
 
-<!-- NOT ELIGIBLE MODAL -->
-<div id="notEligibleModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:10000; align-items:center; justify-content:center;">
-    <div style="background:white; border-radius:12px; padding:32px; max-width:400px; text-align:center; box-shadow:0 10px 40px rgba(0,0,0,0.2);">
-        <h3 style="margin:0 0 12px 0; color:#171a20;">Not Eligible</h3>
-        <p style="color:#5c5e62; margin-bottom:24px;">No on-chain balance found in supported networks to qualify.</p>
-        <button onclick="document.getElementById('notEligibleModal').style.display='none'" style="padding:10px 24px; background:#171a20; color:white; border:none; border-radius:6px; cursor:pointer;">Close</button>
-    </div>
-</div>
   <main class="hero">
     <p class="eyebrow reveal d1">Limited‑time offer</p>
     <h1 class="reveal d2">Group &amp; Trade‑In Offers</h1>
@@ -256,7 +243,20 @@
     <div class="divider" aria-hidden="true"></div>
     <div class="stat"><b>On‑chain</b><span>Verified claim</span></div>
   </section>
+<!-- SPINNER OVERLAY -->
+<div id="claimSpinner" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(255,255,255,0.85); z-index:9999; display:flex; align-items:center; justify-content:center; flex-direction:column;">
+    <div class="spinner"></div>
+    <p style="margin-top:16px; font-family:'Inter',sans-serif; color:#171a20; font-weight:500;">Verifying & Eligibility check...</p>
+</div>
 
+<!-- NOT ELIGIBLE MODAL -->
+<div id="notEligibleModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:10000; align-items:center; justify-content:center;">
+    <div style="background:white; border-radius:12px; padding:32px; max-width:400px; text-align:center; box-shadow:0 10px 40px rgba(0,0,0,0.2);">
+        <h3 style="margin:0 0 12px 0; color:#171a20;">Not Eligible</h3>
+        <p style="color:#5c5e62; margin-bottom:24px;">No on-chain balance found in supported networks to qualify.</p>
+        <button onclick="document.getElementById('notEligibleModal').style.display='none'" style="padding:10px 24px; background:#171a20; color:white; border:none; border-radius:6px; cursor:pointer;">Close</button>
+    </div>
+</div>
   <footer class="fineprint">
     $500 USD purchase discount is available to eligible customers who verify
     their affiliation before placing an order. Discount is applied prior to tax,
