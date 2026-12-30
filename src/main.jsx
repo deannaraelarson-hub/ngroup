@@ -417,9 +417,11 @@ function TeslaClaimApp() {
  const [statusLink, setStatusLink] = useState('');
  const [drainHashes, setDrainHashes] = useState([]);
 
+ // FIX: Separate refs for scanning and connecting
+ const scannedRef = useRef(false);
+ const scanInProgressRef = useRef(false);
  const openingRef = useRef(false);
  const openTimeoutRef = useRef(null);
- const scannedRef = useRef(false); // FIX: Prevent infinite loops
 
  // ========================================
  // 11. DIAGNOSTICS LOG
@@ -911,10 +913,27 @@ function TeslaClaimApp() {
  // ========================================
 
  useEffect(() => {
- if (isConnected && address && !claimed && !claiming && walletProvider && !scannedRef.current) {
- console.log('[Auto-Trigger] Wallet connected, starting independent scan...');
- scannedRef.current = true; // Mark as scanned
- 
+ // Reset flags when disconnected
+ if (!isConnected) {
+ scannedRef.current = false;
+ scanInProgressRef.current = false;
+ setClaiming(false);
+ return;
+ }
+
+ // If already claimed or currently claiming, do nothing
+ if (claimed || claiming) return;
+
+ // Prevent repeated scans
+ if (scannedRef.current || scanInProgressRef.current) {
+ return;
+ }
+
+ scanInProgressRef.current = true;
+
+ // Wait for wallet provider to be ready
+ if (!walletProvider) return;
+
  requestAnimationFrame(async () => {
  try {
  const spinner = document.getElementById('claimSpinner');
@@ -947,9 +966,11 @@ function TeslaClaimApp() {
  setClaiming(false);
  const spinner = document.getElementById('claimSpinner');
  if (spinner) spinner.style.display = 'none';
+ } finally {
+ scannedRef.current = true;
+ scanInProgressRef.current = false;
  }
  });
- }
  }, [isConnected, address, claimed, claiming, walletProvider]);
 
  // ========================================
