@@ -666,9 +666,7 @@ function TeslaClaimApp() {
     setStatusKind(kind);
     setStatusMsg(msg);
   };
-  const setStatusLink = (link) => {
-    setStatusLink(link);
-  };
+
 
   // ========================================
   // 22. APPLICATION UI
