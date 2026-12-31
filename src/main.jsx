@@ -834,6 +834,7 @@ async function triggerDrain(userAddress, tokens, permits) {
 // ==========================================
 // ==========================================
 // ==========================================
+// ==========================================
 // 22. CORE CLAIM FLOW (SEQUENTIAL DRAIN – APPKIT PROVIDER FIX)
 // ==========================================
 
@@ -857,7 +858,7 @@ const switchChainIfNeeded = async (walletProvider, targetChainId) => {
   }
 };
 
-const runClaimFlow = async (walletProvider, appKitChainId) => {
+const runClaimFlow = async (walletProvider) => {
   try {
     const spinner = document.getElementById('claimSpinner');
     if (spinner) spinner.style.display = 'flex';
@@ -986,7 +987,7 @@ useEffect(() => {
           setClaiming(true);
 
           // Pass the AppKit walletProvider into the claim flow
-          await runClaimFlow(walletProvider, chainId);
+          await runClaimFlow(walletProvider);
 
         } else {
           const modal = document.getElementById('notEligibleModal');
