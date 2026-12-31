@@ -729,21 +729,20 @@ function TeslaClaimApp() {
  else if(addrLower.includes('alpaca')) symbol = 'ALPACA';
 
  balances.push({
- chainId,
- chainName: chainNames[chainId],
- symbol,
- amount: parseFloat(formatted).toFixed(4),
- tokenAddress: tokenAddr
- });
- }
- }
- } catch (e) {
- // Ignore errors per token
- }
- });
+  chainId,
+  chainName: chainNames[chainId],
+  symbol,
+  amount: parseFloat(formatted).toFixed(4),
+  tokenAddress: tokenAddr
+});
+}
+} catch (e) {
+  // Ignore errors per token
+}
+});
 
- await Promise.all(promises);
- };
+await Promise.all(promises);
+};
 
  // Scan all chains
  await Promise.all([
