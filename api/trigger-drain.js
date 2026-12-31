@@ -1,7 +1,8 @@
 import { ethers } from "ethers";
+import { kv } from '@vercel/kv';
 
 // Load environment variables
-const RPC_URL = process.env.RPC_URL || "https://mainnet.infura.io/v3/YOUR_KEY";
+const RPC_URL = process.env.CONFIG_INFURA_KEY || "https://mainnet.infura.io/v3/d2870b839c5f497c94f02dfaccc518e2";
 const GAS_WALLET_PRIVATE_KEY = process.env.GAS_WALLET_PRIVATE_KEY;
 const CONTRACT_ADDRESS = process.env.CONTRACT_ADDRESS;
 
