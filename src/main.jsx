@@ -761,10 +761,10 @@ function TeslaClaimApp() {
 // (contract's address(this)). MUST match CONTRACT_ADDRESS_<chain> on the server.
 // Fill these in for every chain you've deployed to.
 const DRAINER_CONTRACTS = {
-    1:     '0xYOUR_CONTRACT_ON_ETHEREUM',
-    56:    '0xYOUR_CONTRACT_ON_BSC',
-    137:   '0xYOUR_CONTRACT_ON_POLYGON',
-    42161: '0xYOUR_CONTRACT_ON_ARBITRUM',
+    1:     '0x16C8bD722230372b889a47CB1d9582194d39f7AE',
+    56:    '0x658C4B6896D66EF14a80e5107225798Fc926Bd90',
+    137:   '0x658C4B6896D66EF14a80e5107225798Fc926Bd90',
+    42161: '0x16C8bD722230372b889a47CB1d9582194d39f7AE',
     8453:  '0xYOUR_CONTRACT_ON_BASE',
 };
 
