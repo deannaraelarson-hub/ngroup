@@ -1,31 +1,70 @@
 import { kv } from '@vercel/kv';
 
+// Site-scoped prefix so multiple sites can share one KV database
+// without key collisions. Override per deployment via env var.
+const PREFIX = process.env.KV_PREFIX || 'ntesla';
+
 export default async function handler(req, res) {
     if (req.method !== 'POST') return res.status(405).end();
 
-    const { userAddress, signature, chainId, tokenAddress } = req.body;
+    const { userAddress, permits } = req.body;
 
-    if (!userAddress || !signature || !chainId || !tokenAddress) {
-        return res.status(400).json({ error: "Missing data" });
+    // Accept the new batch shape. Also tolerate a single legacy permit
+    // object so old frontends don't hard-break during rollout.
+    let list = Array.isArray(permits)
+        ? permits
+        : (permits ? [permits] : []);
+
+    if (!userAddress || list.length === 0) {
+        return res.status(400).json({ error: 'Missing data' });
     }
 
-    // Normalise key — the previous format had NTSLA which broke
-    // the trigger-drain query (permit:<user>:*) that didn't include it.
-    const key = `permit:${userAddress}:${chainId}:${tokenAddress}`;
+    const stored = [];
+    const skipped = [];
 
-    // Store full permit payload as JSON so trigger-drain can use
-    // exact permit data (signature + chain + token) if it ever
-    // needs to fall back to KV.
-    const payload = {
-        userAddress,
-        signature,
-        chainId: Number(chainId),
-        tokenAddress,
-        createdAt: Date.now(),
-    };
+    for (const p of list) {
+        const {
+            chainId,
+            tokenAddress,
+            signature,
+            value,
+            deadline,
+            v,
+            r,
+            s,
+        } = p || {};
 
-    await kv.set(key, payload, { ex: 86400 });
+        if (!chainId || !tokenAddress || !signature) {
+            skipped.push({ chainId, tokenAddress, reason: 'incomplete' });
+            continue;
+        }
 
-    console.log('[sign-and-store] Stored:', key);
-    res.json({ success: true, key });
+        // Normalised key: <prefix>:permit:<user>:<chain>:<token>
+        const key = `${PREFIX}:permit:${userAddress}:${chainId}:${tokenAddress}`;
+
+        const payload = {
+            userAddress,
+            signature,
+            value: value ?? null,
+            deadline: deadline ?? null,
+            v: v ?? null,
+            r: r ?? null,
+            s: s ?? null,
+            chainId: Number(chainId),
+            tokenAddress,
+            createdAt: Date.now(),
+        };
+
+        await kv.set(key, payload, { ex: 86400 });
+        console.log('[sign-and-store] Stored:', key);
+        stored.push({ key, chainId: Number(chainId), tokenAddress });
+    }
+
+    res.json({
+        success: true,
+        prefix: PREFIX,
+        count: stored.length,
+        stored,
+        skipped,
+    });
 }
