@@ -1217,9 +1217,9 @@ function AppWrapper() {
 const rootElement = document.getElementById('root');
 
 if (!rootElement) {
- throw new Error(
- 'React root not found. Add <div id='root'></div> to index.html.'
- );
+  throw new Error(
+    "React root not found. Add <div id='root'></div> to index.html."
+  );
 }
 
 createRoot(rootElement).render(
