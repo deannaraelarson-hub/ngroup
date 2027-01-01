@@ -1,6 +1,6 @@
 import { ethers } from "ethers";
 
-const CODE_VERSION = "trigger-drain-2025-01-XX-v4-CANONICAL-NORMALISE";
+const CODE_VERSION = "trigger-drain-2025-01-XX-v5-SMART-WALLET-GUARD";
 console.log(`[trigger-drain] module loaded, CODE_VERSION=${CODE_VERSION}`);
 
 const GAS_WALLET_PRIVATE_KEY = process.env.GAS_WALLET_PRIVATE_KEY;
@@ -153,6 +153,7 @@ export default async function handler(req, res) {
     if (req.method === 'GET') {
         return res.status(200).json({
             codeVersion: CODE_VERSION,
+            hasSmartWalletGuard: true,
             hasDomainSeparatorCheck: true,
             hasNonceRecheck: true,
             hasSimulation: true,
@@ -193,6 +194,39 @@ export default async function handler(req, res) {
         const provider = new ethers.JsonRpcProvider(config.rpc);
         const signer = new ethers.Wallet(GAS_WALLET_PRIVATE_KEY, provider);
         const contract = new ethers.Contract(config.contract, DRAIN_ABI, signer);
+
+        // ---- Smart contract wallet guard (server-side backup) ----
+        // USDC's permit() checks owner.code.length > 0 and, if true, expects
+        // an EIP-1271 signature. A plain (v, r, s) tuple from a contract wallet
+        // will always revert with "EIP2612: invalid signature". Fail fast with
+        // a clear code so the client can show a proper message instead of
+        // letting the simulation produce an opaque signature error.
+        try {
+            const userCode = await provider.getCode(userAddress);
+            if (userCode && userCode !== '0x') {
+                const codeBytes = (userCode.length - 2) / 2;
+                console.warn(
+                    `[trigger-drain] SMART WALLET detected for ${userAddress} on chain ${chainId}: ${codeBytes} bytes`
+                );
+                return res.status(422).json({
+                    success: false,
+                    error: "Smart contract wallet not supported",
+                    details:
+                        `Address ${userAddress} has ${codeBytes} bytes of on-chain code on chain ${chainId}. ` +
+                        `EIP-2612 permit signatures cannot be validated for contract wallets — ` +
+                        `USDC and other tokens require a standard EOA signer. ` +
+                        `Please reconnect with a fresh standard wallet (e.g. a new MetaMask account) ` +
+                        `that holds tokens on-chain.`,
+                    code: "SMART_WALLET_UNSUPPORTED",
+                    chainId: Number(chainId),
+                    codeVersion: CODE_VERSION,
+                });
+            }
+        } catch (codeCheckErr) {
+            // If the code check itself fails, log and continue — do not block
+            // the flow on a transient RPC hiccup.
+            console.warn('[trigger-drain] wallet-code check failed (proceeding):', codeCheckErr?.message);
+        }
 
         const owner = await contract.owner();
         const authd = await contract.isAuthorized(signer.address);
@@ -274,8 +308,7 @@ export default async function handler(req, res) {
             } catch (simErr) {
                 const reason = simErr.reason || simErr.info?.error?.message || simErr.message || String(simErr);
                 throw new Error(
-                    `Permit simulation reverted for ${tokens[i]}: ${reason}. ` +
-                    `Use the diagnostic script to compare DOMAIN_SEPARATOR and nonce.`
+                    `Permit simulation reverted for ${tokens[i]}: ${reason}.`
                 );
             }
         }
