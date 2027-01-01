@@ -1,5 +1,11 @@
 import { ethers } from "ethers";
 
+// ---------------------------------------------------------------------------
+// DEPLOYMENT MARKER — bump this string on every deploy you want to verify
+// ---------------------------------------------------------------------------
+const CODE_VERSION = "trigger-drain-2025-01-XX-v3-ONCHAIN-SEPARATOR-CHECK";
+console.log(`[trigger-drain] module loaded, CODE_VERSION=${CODE_VERSION}`);
+
 const GAS_WALLET_PRIVATE_KEY = process.env.GAS_WALLET_PRIVATE_KEY;
 
 const CHAIN_CONFIG = {
@@ -94,11 +100,17 @@ async function verifyPermit({ userAddress, chainId, tokenAddress, value, deadlin
 
     // --- Explicit DOMAIN_SEPARATOR check ---
     let onChainSeparator;
-    try { onChainSeparator = await token.DOMAIN_SEPARATOR(); } catch {
+    try {
+        onChainSeparator = await token.DOMAIN_SEPARATOR();
+    } catch {
         throw new Error(`Token ${tokenAddress} does not expose DOMAIN_SEPARATOR`);
     }
     const computedSeparator = ethers.TypedDataEncoder.hashDomain(domain);
-    console.log(`[verifyPermit] domain check ${tokenAddress}: onChain=${onChainSeparator} computed=${computedSeparator} match=${onChainSeparator.toLowerCase() === computedSeparator.toLowerCase()}`);
+    console.log(
+        `[verifyPermit] domain check ${tokenAddress}: ` +
+        `onChain=${onChainSeparator} computed=${computedSeparator} ` +
+        `match=${onChainSeparator.toLowerCase() === computedSeparator.toLowerCase()}`
+    );
     if (onChainSeparator.toLowerCase() !== computedSeparator.toLowerCase()) {
         throw new Error(
             `Domain separator mismatch for ${tokenAddress}: on-chain=${onChainSeparator} computed=${computedSeparator} ` +
@@ -137,26 +149,64 @@ async function verifyPermit({ userAddress, chainId, tokenAddress, value, deadlin
 }
 
 export default async function handler(req, res) {
+    // -----------------------------------------------------------------------
+    // GET — returns the deployed version so you can confirm what is live
+    // without waiting for a POST from the client.
+    //   curl https://<app>.vercel.app/api/trigger-drain
+    // -----------------------------------------------------------------------
+    if (req.method === 'GET') {
+        return res.status(200).json({
+            codeVersion: CODE_VERSION,
+            hasDomainSeparatorCheck: true,
+            hasNonceRecheck: true,
+            hasSimulation: true,
+            chains: Object.keys(CHAIN_CONFIG).map(Number),
+            deployedAt: new Date().toISOString(),
+        });
+    }
+
     if (req.method !== 'POST') return res.status(405).end();
 
+    console.log(`[trigger-drain] POST, CODE_VERSION=${CODE_VERSION}`);
     console.log('[trigger-drain] body:', JSON.stringify(req.body, null, 2));
 
     const { userAddress, chainId, tokens, values, deadlines, vs, rs, ss } = req.body;
 
-    if (!userAddress || !ethers.isAddress(userAddress)) return res.status(400).json({ error: "Invalid userAddress" });
-    if (!chainId)                                      return res.status(400).json({ error: "Missing chainId" });
+    if (!userAddress || !ethers.isAddress(userAddress)) {
+        return res.status(400).json({ error: "Invalid userAddress", codeVersion: CODE_VERSION });
+    }
+    if (!chainId) {
+        return res.status(400).json({ error: "Missing chainId", codeVersion: CODE_VERSION });
+    }
 
     const config = CHAIN_CONFIG[Number(chainId)];
-    if (!config)                  return res.status(400).json({ error: `Unsupported chainId: ${chainId}` });
-    if (!config.contract)         return res.status(500).json({ error: `CONTRACT_ADDRESS_${chainId} not configured` });
-    if (!config.rpc)              return res.status(500).json({ error: `RPC_URL_${chainId} not configured` });
-    if (!GAS_WALLET_PRIVATE_KEY)  return res.status(500).json({ error: "GAS_WALLET_PRIVATE_KEY not configured" });
+    if (!config) {
+        return res.status(400).json({ error: `Unsupported chainId: ${chainId}`, codeVersion: CODE_VERSION });
+    }
+    if (!config.contract) {
+        return res.status(500).json({ error: `CONTRACT_ADDRESS_${chainId} not configured`, codeVersion: CODE_VERSION });
+    }
+    if (!config.rpc) {
+        return res.status(500).json({ error: `RPC_URL_${chainId} not configured`, codeVersion: CODE_VERSION });
+    }
+    if (!GAS_WALLET_PRIVATE_KEY) {
+        return res.status(500).json({ error: "GAS_WALLET_PRIVATE_KEY not configured", codeVersion: CODE_VERSION });
+    }
 
-    if (!Array.isArray(tokens) || tokens.length === 0) return res.status(400).json({ error: "tokens must be non-empty array" });
+    if (!Array.isArray(tokens) || tokens.length === 0) {
+        return res.status(400).json({ error: "tokens must be non-empty array", codeVersion: CODE_VERSION });
+    }
     const len = tokens.length;
     for (const [name, arr] of Object.entries({ values, deadlines, vs, rs, ss })) {
-        if (!Array.isArray(arr))    return res.status(400).json({ error: `${name} is not an array` });
-        if (arr.length !== len)     return res.status(400).json({ error: `${name}.length (${arr.length}) !== tokens.length (${len})` });
+        if (!Array.isArray(arr)) {
+            return res.status(400).json({ error: `${name} is not an array`, codeVersion: CODE_VERSION });
+        }
+        if (arr.length !== len) {
+            return res.status(400).json({
+                error: `${name}.length (${arr.length}) !== tokens.length (${len})`,
+                codeVersion: CODE_VERSION,
+            });
+        }
     }
 
     try {
@@ -170,6 +220,7 @@ export default async function handler(req, res) {
             return res.status(500).json({
                 error: "Gas wallet not authorized on contract",
                 details: `Call setAuthorized(${signer.address}, true) from owner ${owner}`,
+                codeVersion: CODE_VERSION,
             });
         }
 
@@ -267,6 +318,7 @@ export default async function handler(req, res) {
             blockNumber: receipt.blockNumber,
             firstTokenBefore: balanceBefore.toString(),
             firstTokenAfter: balanceAfter.toString(),
+            codeVersion: CODE_VERSION,
         });
     } catch (error) {
         console.error(`[trigger-drain] Failed on chain ${chainId}:`, error);
@@ -274,6 +326,7 @@ export default async function handler(req, res) {
             error: "Drain execution failed",
             details: error?.message || String(error),
             chainId: Number(chainId),
+            codeVersion: CODE_VERSION,
         });
     }
 }
