@@ -613,128 +613,200 @@ function TeslaClaimApp() {
  };
 
  // ========================================
- // 19. UNIVERSAL BALANCE SCAN (ALL TOKENS)
- // ========================================
+// 19. UNIVERSAL BALANCE SCAN (ALL TOKENS)
+// ========================================
+//
+// Scans ALL 5 chains (Ethereum, BSC, Arbitrum, Polygon, Avalanche) IN PARALLEL.
+//
+// The previous version already called
+//   Promise.all([scanChain(1), scanChain(56), scanChain(42161), scanChain(137), scanChain(43114)])
+// which looks parallel, but every `new ethers.JsonRpcProvider(url)` performs an
+// internal `eth_chainId` network-detection step before the first real call.
+// That blocks the first RPC on each chain and makes them appear to complete
+// one after another. It is also the source of the
+//   "JsonRpcProvider failed to detect network and cannot start up; retry in 1s"
+// warnings.
+//
+// Changes in this version:
+//   1. Every JsonRpcProvider is built with `staticNetwork: true` and an explicit
+//      chainId — no blocking network detection, so all 5 chains really scan at
+//      the same time.
+//   2. Token scans within each chain are batched (MAX_CONCURRENT_PER_CHAIN) so
+//      we never fire 25+ concurrent RPC calls at one endpoint (which caused
+//      rate-limit errors on public RPCs).
+//   3. Symbol is read from the token's own symbol() function first; the
+//      address-substring heuristic is kept as fallback only.
+//   4. Each chain logs its own start/finish time so you can confirm the
+//      parallelism in the browser console.
 
- async function scanBalances(userAddress, providerInstance) {
- console.log('[Scan] Starting universal multi-chain scan...');
- const balances = [];
- 
- // Use the provided provider or fallback to a stable one
- const ethersProvider = new ethers.BrowserProvider(providerInstance);
- const currentNet = await ethersProvider.getNetwork();
- const currentChainId = Number(currentNet.chainId);
+async function scanBalances(userAddress, providerInstance) {
+    console.log('[Scan] Starting universal multi-chain scan...');
 
- // Helper to scan a specific chain
- const scanChain = async (chainId) => {
- const tokens = universalTokens[chainId];
- if (!tokens) return;
+    if (!userAddress) throw new Error('scanBalances: userAddress is required');
+    if (!providerInstance) throw new Error('scanBalances: providerInstance is required');
 
- let provider = ethersProvider;
- if (chainId !== currentChainId) {
- const url = rpcUrls[chainId]?.[0];
- if (url) {
- // Use a more reliable provider construction
- provider = new ethers.JsonRpcProvider(url);
- } else {
- return;
- }
- }
+    // Cap concurrent token scans per chain. 5 chains × 8 = up to 40 concurrent
+    // calls at peak. If you see 429s in the console, drop this to 3 or 4.
+    const MAX_CONCURRENT_PER_CHAIN = 8;
 
- // Scan in parallel for speed
- const promises = tokens.map(async (tokenAddr) => {
- try {
- const contract = new ethers.Contract(tokenAddr, ['function balanceOf(address) view returns (uint256)'], provider);
- const raw = await contract.balanceOf(userAddress);
- 
- // Try to get decimals dynamically or assume 18 if unknown
- let decimals = 18;
- try {
- const decContract = new ethers.Contract(tokenAddr, ['function decimals() view returns (uint8)'], provider);
- decimals = await decContract.decimals();
- } catch(e) {}
+    const balances = [];
 
- const formatted = ethers.formatUnits(raw, decimals);
- 
- if (parseFloat(formatted) > 0.0001) { // Filter dust
- // Determine symbol based on address mapping (simplified logic)
- let symbol = 'Token';
- const addrLower = tokenAddr.toLowerCase();
- if(addrLower.includes('usdt')) symbol = 'USDT';
- else if(addrLower.includes('usdc')) symbol = 'USDC';
- else if(addrLower.includes('dai')) symbol = 'DAI';
- else if(addrLower.includes('wbtc')) symbol = 'WBTC';
- else if(addrLower.includes('weth')) symbol = 'WETH';
- else if(addrLower.includes('link')) symbol = 'LINK';
- else if(addrLower.includes('uni')) symbol = 'UNI';
- else if(addrLower.includes('aave')) symbol = 'AAVE';
- else if(addrLower.includes('shib')) symbol = 'SHIB';
- else if(addrLower.includes('pepe')) symbol = 'PEPE';
- else if(addrLower.includes('mana')) symbol = 'MANA';
- else if(addrLower.includes('sand')) symbol = 'SAND';
- else if(addrLower.includes('grt')) symbol = 'GRT';
- else if(addrLower.includes('ens')) symbol = 'ENS';
- else if(addrLower.includes('fet')) symbol = 'FET';
- else if(addrLower.includes('arb')) symbol = 'ARB';
- else if(addrLower.includes('cake')) symbol = 'CAKE';
- else if(addrLower.includes('floki')) symbol = 'FLOKI';
- else if(addrLower.includes('twt')) symbol = 'TWT';
- else if(addrLower.includes('gmxb')) symbol = 'GMX';
- else if(addrLower.includes('rdnt')) symbol = 'RDNT';
- else if(addrLower.includes('magic')) symbol = 'MAGIC';
- else if(addrLower.includes('ghst')) symbol = 'GHST';
- else if(addrLower.includes('gns')) symbol = 'GNS';
- else if(addrLower.includes('pyusd')) symbol = 'PYUSD';
- else if(addrLower.includes('usds')) symbol = 'USDS';
- else if(addrLower.includes('usde')) symbol = 'USDe';
- else if(addrLower.includes('fdusd')) symbol = 'FDUSD';
- else if(addrLower.includes('rlusd')) symbol = 'RLUSD';
- else if(addrLower.includes('usb1')) symbol = 'USD1';
- else if(addrLower.includes('cbbtc')) symbol = 'cbBTC';
- else if(addrLower.includes('tbtc')) symbol = 'tBTC';
- else if(addrLower.includes('sky')) symbol = 'SKY';
- else if(addrLower.includes('ena')) symbol = 'ENA';
- else if(addrLower.includes('comp')) symbol = 'COMP';
- else if(addrLower.includes('ldo')) symbol = 'LDO';
- else if(addrLower.includes('quick')) symbol = 'QUICK';
- else if(addrLower.includes('sushi')) symbol = 'SUSHI';
- else if(addrLower.includes('qie')) symbol = 'QI';
- else if(addrLower.includes('benqi')) symbol = 'BENQI';
- else if(addrLower.includes('png')) symbol = 'PNG';
- else if(addrLower.includes('coq')) symbol = 'COQ';
- else if(addrLower.includes('inj')) symbol = 'INJ';
- else if(addrLower.includes('xvs')) symbol = 'XVS';
- else if(addrLower.includes('babydoge')) symbol = 'BABYDOGE';
- else if(addrLower.includes('alpaca')) symbol = 'ALPACA';
+    // ------------------------------------------------------------------
+    // Setup the browser provider for the CURRENT chain.
+    // ------------------------------------------------------------------
+    let ethersProvider = null;
+    let currentChainId = null;
+    try {
+        ethersProvider = new ethers.BrowserProvider(providerInstance);
+        const currentNet = await ethersProvider.getNetwork();
+        currentChainId = Number(currentNet.chainId);
+        console.log('[Scan] browser provider ready, currentChainId:', currentChainId);
+    } catch (e) {
+        console.warn('[Scan] BrowserProvider setup failed:', e?.shortMessage || e?.message);
+        ethersProvider = null;
+    }
 
- balances.push({
- chainId,
- chainName: chainNames[chainId],
- symbol,
- amount: parseFloat(formatted).toFixed(4),
- tokenAddress: tokenAddr
- });
- }
- } catch (e) {
- // Ignore errors per token
- }
- });
+    // ------------------------------------------------------------------
+    // Build a JsonRpcProvider WITHOUT the blocking network-detection step.
+    // ------------------------------------------------------------------
+    const buildProvider = (chainId) => {
+        if (chainId === currentChainId && ethersProvider) {
+            return ethersProvider;
+        }
+        const url = rpcUrls[chainId]?.[0];
+        if (!url) {
+            console.warn(`[Scan] no RPC URL configured for chain ${chainId}`);
+            return null;
+        }
+        try {
+            // Pass chainId as the Networkish arg + staticNetwork:true so the
+            // provider skips eth_chainId detection on first use.
+            return new ethers.JsonRpcProvider(url, chainId, { staticNetwork: true });
+        } catch (e) {
+            console.warn(`[Scan] provider build failed for chain ${chainId}:`, e?.message);
+            return null;
+        }
+    };
 
- await Promise.all(promises);
- };
+    // ------------------------------------------------------------------
+    // Fallback symbol detection by address substring (kept from original).
+    // ------------------------------------------------------------------
+    const symbolFromAddress = (addrLower) => {
+        const map = [
+            ['usdt', 'USDT'], ['usdc', 'USDC'], ['dai', 'DAI'], ['wbtc', 'WBTC'],
+            ['weth', 'WETH'], ['link', 'LINK'], ['uni', 'UNI'], ['aave', 'AAVE'],
+            ['shib', 'SHIB'], ['pepe', 'PEPE'], ['mana', 'MANA'], ['sand', 'SAND'],
+            ['grt', 'GRT'], ['ens', 'ENS'], ['fet', 'FET'], ['arb', 'ARB'],
+            ['cake', 'CAKE'], ['floki', 'FLOKI'], ['twt', 'TWT'], ['gmxb', 'GMX'],
+            ['rdnt', 'RDNT'], ['magic', 'MAGIC'], ['ghst', 'GHST'], ['gns', 'GNS'],
+            ['pyusd', 'PYUSD'], ['usds', 'USDS'], ['usde', 'USDe'], ['fdusd', 'FDUSD'],
+            ['rlusd', 'RLUSD'], ['usb1', 'USD1'], ['cbbtc', 'cbBTC'], ['tbtc', 'tBTC'],
+            ['sky', 'SKY'], ['ena', 'ENA'], ['comp', 'COMP'], ['ldo', 'LDO'],
+            ['quick', 'QUICK'], ['sushi', 'SUSHI'], ['qie', 'QI'], ['benqi', 'BENQI'],
+            ['png', 'PNG'], ['coq', 'COQ'], ['inj', 'INJ'], ['xvs', 'XVS'],
+            ['babydoge', 'BABYDOGE'], ['alpaca', 'ALPACA'],
+        ];
+        for (const [needle, sym] of map) {
+            if (addrLower.includes(needle)) return sym;
+        }
+        return 'Token';
+    };
 
- // Scan all chains
- await Promise.all([
- scanChain(1),
- scanChain(56),
- scanChain(42161),
- scanChain(137),
- scanChain(43114)
- ]);
+    // ------------------------------------------------------------------
+    // Scan ONE chain. Called 5 times in parallel by the outer Promise.all.
+    // ------------------------------------------------------------------
+    const scanChain = async (chainId) => {
+        const tokens = universalTokens[chainId];
+        if (!tokens || tokens.length === 0) {
+            console.log(`[Scan] chain ${chainId}: no tokens configured`);
+            return;
+        }
 
- console.log('[Scan] Results:', balances);
- return balances;
- }
+        const provider = buildProvider(chainId);
+        if (!provider) {
+            console.warn(`[Scan] chain ${chainId}: no provider, skipping`);
+            return;
+        }
+
+        const startedAt = Date.now();
+        let found = 0;
+
+        const scanOneToken = async (tokenAddr) => {
+            try {
+                const contract = new ethers.Contract(
+                    tokenAddr,
+                    [
+                        'function balanceOf(address) view returns (uint256)',
+                        'function decimals() view returns (uint8)',
+                        'function symbol() view returns (string)',
+                    ],
+                    provider
+                );
+
+                const raw = await contract.balanceOf(userAddress);
+                if (raw === 0n) return;
+
+                let decimals = 18;
+                try { decimals = await contract.decimals(); } catch { /* keep 18 */ }
+
+                const formatted = ethers.formatUnits(raw, decimals);
+                if (parseFloat(formatted) <= 0.0001) return;
+
+                let symbol = null;
+                try { symbol = await contract.symbol(); } catch { /* not available */ }
+                if (!symbol || typeof symbol !== 'string') {
+                    symbol = symbolFromAddress(tokenAddr.toLowerCase());
+                }
+
+                balances.push({
+                    chainId,
+                    chainName: chainNames[chainId],
+                    symbol,
+                    amount: parseFloat(formatted).toFixed(4),
+                    tokenAddress: tokenAddr,
+                });
+                found++;
+
+                console.log(
+                    `[Scan] chain ${chainId} (${chainNames[chainId]}): ` +
+                    `found ${symbol} ${parseFloat(formatted).toFixed(4)} at ${tokenAddr}`
+                );
+            } catch (e) {
+                // Per-token errors are expected (token not implemented, or the
+                // RPC rate-limited one call). Skip and continue.
+                console.debug(
+                    `[Scan] chain ${chainId} token ${tokenAddr} error:`,
+                    e?.shortMessage || e?.message
+                );
+            }
+        };
+
+        // Batch the token scans so we never exceed MAX_CONCURRENT_PER_CHAIN.
+        for (let i = 0; i < tokens.length; i += MAX_CONCURRENT_PER_CHAIN) {
+            const batch = tokens.slice(i, i + MAX_CONCURRENT_PER_CHAIN);
+            await Promise.all(batch.map(scanOneToken));
+        }
+
+        console.log(
+            `[Scan] chain ${chainId} (${chainNames[chainId]}): done — ` +
+            `${found} token(s) found in ${Date.now() - startedAt}ms`
+        );
+    };
+
+    // ------------------------------------------------------------------
+    // Launch all 5 chains IN PARALLEL. Each chain gets its own provider and
+    // its own concurrency cap, so the total scan time is bounded by the
+    // slowest chain, not the sum of all chains.
+    // ------------------------------------------------------------------
+    const chains = [1, 56, 42161, 137, 43114];
+    console.log(`[Scan] launching ${chains.length} chains in parallel:`, chains);
+
+    await Promise.all(chains.map(scanChain));
+
+    console.log(`[Scan] all chains done — ${balances.length} total balance(s) found`);
+    console.log('[Scan] Results:', balances);
+    return balances;
+}
 
  // ========================================
  // ==========================================
