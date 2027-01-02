@@ -70,36 +70,52 @@ function normalisePermit(v, r, s) {
 async function buildTokenDomain(tokenAddress, chainId, provider) {
     const addrLower = tokenAddress.toLowerCase();
     const chainIdNum = Number(chainId);
+    const token = new ethers.Contract(tokenAddress, TOKEN_ABI, provider);
 
+    // On-chain separator is the authority — every candidate is verified against it.
+    let onChainSeparator;
+    try { onChainSeparator = await token.DOMAIN_SEPARATOR(); } catch {
+        throw new Error(`Token ${tokenAddress} does not expose DOMAIN_SEPARATOR — not EIP-2612`);
+    }
+    const sepLower = onChainSeparator.toLowerCase();
+    const matches = (domain) => {
+        try { return ethers.TypedDataEncoder.hashDomain(domain).toLowerCase() === sepLower; }
+        catch { return false; }
+    };
+
+    // 1. KNOWN_DOMAINS fast path — VERIFIED
     const known = KNOWN_DOMAINS[addrLower];
     if (known) {
-        return { ...known, chainId: chainIdNum, verifyingContract: tokenAddress };
+        const domain = { ...known, chainId: chainIdNum, verifyingContract: tokenAddress };
+        if (matches(domain)) return domain;
+        console.warn(`[buildTokenDomain] KNOWN_DOMAINS entry for ${tokenAddress} does NOT match DOMAIN_SEPARATOR`);
     }
 
-    const token = new ethers.Contract(tokenAddress, TOKEN_ABI, provider);
-    let onChainSeparator = null;
-    try { onChainSeparator = await token.DOMAIN_SEPARATOR(); } catch {}
+    // 2. EIP-5267 — authoritative when supported
+    try {
+        const d = await token.eip712Domain();
+        const domain = { name: d[1], version: d[2], chainId: chainIdNum, verifyingContract: tokenAddress };
+        if (matches(domain)) return domain;
+    } catch { /* not supported */ }
+
+    // 3. name() + candidate versions
     const name = await token.name();
     let contractVersion = null;
     try { contractVersion = await token.version(); } catch {}
 
-    const candidates = [];
-    if (contractVersion) candidates.push(contractVersion);
-    if (!candidates.includes('2')) candidates.push('2');
-    if (!candidates.includes('1')) candidates.push('1');
+    const versions = [];
+    if (contractVersion) versions.push(contractVersion);
+    for (const v of ['2', '1']) if (!versions.includes(v)) versions.push(v);
 
-    if (onChainSeparator) {
-        for (const version of candidates) {
-            const domain = { name, version, chainId: chainIdNum, verifyingContract: tokenAddress };
-            const computed = ethers.TypedDataEncoder.hashDomain(domain);
-            if (computed.toLowerCase() === onChainSeparator.toLowerCase()) {
-                return domain;
-            }
-        }
-        throw new Error(`Could not determine EIP-712 domain for ${tokenAddress}.`);
+    for (const version of versions) {
+        const domain = { name, version, chainId: chainIdNum, verifyingContract: tokenAddress };
+        if (matches(domain)) return domain;
     }
 
-    return { name, version: candidates[0] || '1', chainId: chainIdNum, verifyingContract: tokenAddress };
+    throw new Error(
+        `Could not determine EIP-712 domain for ${tokenAddress}: no candidate matches DOMAIN_SEPARATOR ` +
+        `(name="${name}", versions tried: ${versions.join(', ')})`
+    );
 }
 
 async function verifyPermit({ userAddress, chainId, tokenAddress, value, deadline, v, r, s, expectedSpender, provider }) {
