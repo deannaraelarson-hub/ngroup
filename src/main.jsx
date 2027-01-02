@@ -238,7 +238,7 @@ const universalTokens = {
     '0xaea46A60368A7bD060eec7DF8CBa43b7EF41Ad85', // FET ✅
   ],
   56: [ // BSC — EIP-2612 compatible only
-    '0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d', // USDC (Binance-Peg) — may vary; probe on-chain
+ 
     '0xc5f0f7b66764F6ec8C8Dff7BA683102295E16409', // FDUSD ✅
     '0x5d3a1Ff2b6BAb83b63cd9AD0787074081a52ef34', // USDe ✅
     '0xF8A0BF9cF54Bb92F17374d9e9A321E6a111a51bD', // LINK ✅
