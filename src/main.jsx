@@ -616,80 +616,160 @@ function TeslaClaimApp() {
 // 19. UNIVERSAL BALANCE SCAN (ALL TOKENS)
 // ========================================
 //
-// Scans ALL 5 chains (Ethereum, BSC, Arbitrum, Polygon, Avalanche) IN PARALLEL.
+// Scans ALL 5 chains IN PARALLEL (Ethereum, BNB, Polygon, Arbitrum, Avalanche).
 //
-// The previous version already called
-//   Promise.all([scanChain(1), scanChain(56), scanChain(42161), scanChain(137), scanChain(43114)])
-// which looks parallel, but every `new ethers.JsonRpcProvider(url)` performs an
-// internal `eth_chainId` network-detection step before the first real call.
-// That blocks the first RPC on each chain and makes them appear to complete
-// one after another. It is also the source of the
-//   "JsonRpcProvider failed to detect network and cannot start up; retry in 1s"
-// warnings.
-//
-// Changes in this version:
-//   1. Every JsonRpcProvider is built with `staticNetwork: true` and an explicit
-//      chainId — no blocking network detection, so all 5 chains really scan at
-//      the same time.
-//   2. Token scans within each chain are batched (MAX_CONCURRENT_PER_CHAIN) so
-//      we never fire 25+ concurrent RPC calls at one endpoint (which caused
-//      rate-limit errors on public RPCs).
-//   3. Symbol is read from the token's own symbol() function first; the
-//      address-substring heuristic is kept as fallback only.
-//   4. Each chain logs its own start/finish time so you can confirm the
-//      parallelism in the browser console.
+// Fixes vs. the previous version:
+//   1. RELIABLE RPCs — multi-endpoint fallback per chain using 1rpc.io,
+//      publicnode, and chain-official RPCs. Ankr's /polygon endpoint requires
+//      an API key now, and bscrpc.com is unreliable. The old list silently
+//      failed on Polygon because every balanceOf call hit a dead RPC and the
+//      per-token try/catch ate the error.
+//   2. RPC CONNECTIVITY TEST — before scanning a chain we call eth_chainId on
+//      each candidate endpoint. Only the endpoints that actually respond and
+//      return the expected chainId are used. Dead endpoints are logged.
+//   3. PER-CHAIN START / FINISH LOGS — you can now see each chain begin and
+//      complete independently, so it is obvious which chains actually ran.
+//   4. PROMINENT RPC ERRORS — RPC failures are logged with console.error,
+//      not swallowed by a bare catch. If a chain fails, you will see why.
+//   5. Version marker so you can confirm which scan build is deployed.
+
+const SCAN_VERSION = 'scan-2025-01-02-v2-RELIABLE-RPC';
 
 async function scanBalances(userAddress, providerInstance) {
-    console.log('[Scan] Starting universal multi-chain scan...');
+    console.log('[Scan] ================================================');
+    console.log('[Scan] Universal multi-chain balance scan');
+    console.log('[Scan] version:', SCAN_VERSION);
+    console.log('[Scan] ================================================');
 
     if (!userAddress) throw new Error('scanBalances: userAddress is required');
     if (!providerInstance) throw new Error('scanBalances: providerInstance is required');
 
-    // Cap concurrent token scans per chain. 5 chains × 8 = up to 40 concurrent
-    // calls at peak. If you see 429s in the console, drop this to 3 or 4.
+    // Per-chain concurrency cap. 5 chains × 8 = up to 40 concurrent calls.
     const MAX_CONCURRENT_PER_CHAIN = 8;
 
+    // All chains we scan, regardless of the wallet's current network.
+    const ALL_CHAINS = [1, 56, 137, 42161, 43114];
+
     const balances = [];
+    const chainReport = {}; // per-chain outcome for the final summary
 
     // ------------------------------------------------------------------
-    // Setup the browser provider for the CURRENT chain.
+    // Step 0: browser provider (for the CURRENT chain only).
     // ------------------------------------------------------------------
     let ethersProvider = null;
     let currentChainId = null;
     try {
         ethersProvider = new ethers.BrowserProvider(providerInstance);
-        const currentNet = await ethersProvider.getNetwork();
-        currentChainId = Number(currentNet.chainId);
-        console.log('[Scan] browser provider ready, currentChainId:', currentChainId);
+        const net = await ethersProvider.getNetwork();
+        currentChainId = Number(net.chainId);
+        console.log('[Scan] browser provider OK, currentChainId:', currentChainId);
     } catch (e) {
-        console.warn('[Scan] BrowserProvider setup failed:', e?.shortMessage || e?.message);
+        console.warn('[Scan] browser provider setup failed:', e?.shortMessage || e?.message);
         ethersProvider = null;
     }
 
     // ------------------------------------------------------------------
-    // Build a JsonRpcProvider WITHOUT the blocking network-detection step.
+    // Step 1: reliable RPC endpoints per chain (multiple fallbacks).
     // ------------------------------------------------------------------
-    const buildProvider = (chainId) => {
-        if (chainId === currentChainId && ethersProvider) {
-            return ethersProvider;
+    const RELIABLE_RPCS = {
+        1:     ['https://ethereum-rpc.publicnode.com', 'https://1rpc.io/eth', 'https://eth.llamarpc.com'],
+        56:    ['https://bsc-dataseed1.bnbchain.org', 'https://bsc-rpc.publicnode.com', 'https://1rpc.io/bnb'],
+        137:   ['https://polygon-bor-rpc.publicnode.com', 'https://1rpc.io/matic', 'https://polygon-rpc.com'],
+        42161: ['https://arbitrum-one-rpc.publicnode.com', 'https://arb1.arbitrum.io/rpc', 'https://1rpc.io/arb'],
+        43114: ['https://avalanche-c-chain-rpc.publicnode.com', 'https://api.avax.network/ext/bc/C/rpc', 'https://1rpc.io/avax'],
+    };
+
+    const getEndpointsForChain = (chainId) => {
+        const reliable = RELIABLE_RPCS[chainId] || [];
+        const original = (typeof rpcUrls !== 'undefined' && rpcUrls[chainId]) || [];
+        // Merge and deduplicate while preserving priority order.
+        const seen = new Set();
+        const merged = [];
+        for (const url of [...reliable, ...original]) {
+            if (!seen.has(url)) { seen.add(url); merged.push(url); }
         }
-        const url = rpcUrls[chainId]?.[0];
-        if (!url) {
-            console.warn(`[Scan] no RPC URL configured for chain ${chainId}`);
-            return null;
-        }
+        return merged;
+    };
+
+    // ------------------------------------------------------------------
+    // Step 2: RPC connectivity test — call eth_chainId and verify it matches.
+    // ------------------------------------------------------------------
+    const testRpc = async (url, expectedChainId) => {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 6000);
         try {
-            // Pass chainId as the Networkish arg + staticNetwork:true so the
-            // provider skips eth_chainId detection on first use.
-            return new ethers.JsonRpcProvider(url, chainId, { staticNetwork: true });
+            const response = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: [] }),
+                signal: controller.signal,
+            });
+            clearTimeout(timeoutId);
+            if (!response.ok) {
+                console.warn(`[Scan] ${url} -> HTTP ${response.status}`);
+                return false;
+            }
+            const data = await response.json();
+            if (!data || !data.result) {
+                console.warn(`[Scan] ${url} -> no result`);
+                return false;
+            }
+            const got = parseInt(data.result, 16);
+            if (got !== expectedChainId) {
+                console.warn(`[Scan] ${url} -> chainId ${got} != expected ${expectedChainId}`);
+                return false;
+            }
+            return true;
         } catch (e) {
-            console.warn(`[Scan] provider build failed for chain ${chainId}:`, e?.message);
-            return null;
+            clearTimeout(timeoutId);
+            console.warn(`[Scan] ${url} -> ${e?.name === 'AbortError' ? 'timeout' : (e?.message || e)}`);
+            return false;
         }
     };
 
     // ------------------------------------------------------------------
-    // Fallback symbol detection by address substring (kept from original).
+    // Step 3: build a working provider for a chain — browser first, then
+    // RPC fallbacks. Returns { provider, source } or null.
+    // ------------------------------------------------------------------
+    const buildProvider = async (chainId) => {
+        // Prefer the browser provider when the wallet is on this chain.
+        if (chainId === currentChainId && ethersProvider) {
+            try {
+                const net = await ethersProvider.getNetwork();
+                if (Number(net.chainId) === chainId) {
+                    console.log(`[Scan] chain ${chainId}: using browser provider`);
+                    return { provider: ethersProvider, source: 'browser' };
+                }
+            } catch (e) {
+                console.warn(`[Scan] chain ${chainId}: browser provider unusable:`, e?.message);
+            }
+        }
+
+        // Otherwise try each RPC endpoint in order.
+        const endpoints = getEndpointsForChain(chainId);
+        if (endpoints.length === 0) {
+            console.error(`[Scan] chain ${chainId}: no RPC endpoints configured`);
+            return null;
+        }
+
+        for (const url of endpoints) {
+            console.log(`[Scan] chain ${chainId}: testing ${url}`);
+            if (await testRpc(url, chainId)) {
+                console.log(`[Scan] chain ${chainId}: RPC OK -> ${url}`);
+                return {
+                    provider: new ethers.JsonRpcProvider(url, chainId, { staticNetwork: true }),
+                    source: url,
+                };
+            }
+        }
+
+        console.error(`[Scan] chain ${chainId}: NO WORKING RPC FOUND among ${endpoints.length} endpoint(s)`);
+        return null;
+    };
+
+    // ------------------------------------------------------------------
+    // Step 4: symbol fallback by address substring (only used when the
+    // token does not expose symbol()).
     // ------------------------------------------------------------------
     const symbolFromAddress = (addrLower) => {
         const map = [
@@ -713,23 +793,30 @@ async function scanBalances(userAddress, providerInstance) {
     };
 
     // ------------------------------------------------------------------
-    // Scan ONE chain. Called 5 times in parallel by the outer Promise.all.
+    // Step 5: scan ONE chain.
     // ------------------------------------------------------------------
     const scanChain = async (chainId) => {
-        const tokens = universalTokens[chainId];
-        if (!tokens || tokens.length === 0) {
-            console.log(`[Scan] chain ${chainId}: no tokens configured`);
-            return;
-        }
-
-        const provider = buildProvider(chainId);
-        if (!provider) {
-            console.warn(`[Scan] chain ${chainId}: no provider, skipping`);
-            return;
-        }
-
         const startedAt = Date.now();
+        console.log(`[Scan] >>> CHAIN ${chainId} (${chainNames[chainId]}): starting`);
+
+        const tokens = (typeof universalTokens !== 'undefined' && universalTokens[chainId]) || [];
+        if (tokens.length === 0) {
+            console.log(`[Scan] chain ${chainId}: no tokens configured in universalTokens`);
+            chainReport[chainId] = { status: 'no-tokens', found: 0, tokens: 0 };
+            return;
+        }
+        console.log(`[Scan] chain ${chainId}: ${tokens.length} token(s) to scan`);
+
+        const providerInfo = await buildProvider(chainId);
+        if (!providerInfo) {
+            console.error(`[Scan] chain ${chainId}: FAILED — no working RPC`);
+            chainReport[chainId] = { status: 'rpc-failed', found: 0, tokens: tokens.length };
+            return;
+        }
+
+        const { provider, source } = providerInfo;
         let found = 0;
+        let errors = 0;
 
         const scanOneToken = async (tokenAddr) => {
             try {
@@ -753,8 +840,8 @@ async function scanBalances(userAddress, providerInstance) {
                 if (parseFloat(formatted) <= 0.0001) return;
 
                 let symbol = null;
-                try { symbol = await contract.symbol(); } catch { /* not available */ }
-                if (!symbol || typeof symbol !== 'string') {
+                try { symbol = await contract.symbol(); } catch { /* fall back */ }
+                if (!symbol || typeof symbol !== 'string' || symbol.length === 0) {
                     symbol = symbolFromAddress(tokenAddr.toLowerCase());
                 }
 
@@ -768,43 +855,65 @@ async function scanBalances(userAddress, providerInstance) {
                 found++;
 
                 console.log(
-                    `[Scan] chain ${chainId} (${chainNames[chainId]}): ` +
-                    `found ${symbol} ${parseFloat(formatted).toFixed(4)} at ${tokenAddr}`
+                    `[Scan] chain ${chainId} ${chainNames[chainId]}: FOUND ${symbol} ` +
+                    `${parseFloat(formatted).toFixed(4)} at ${tokenAddr}`
                 );
             } catch (e) {
-                // Per-token errors are expected (token not implemented, or the
-                // RPC rate-limited one call). Skip and continue.
-                console.debug(
-                    `[Scan] chain ${chainId} token ${tokenAddr} error:`,
-                    e?.shortMessage || e?.message
+                errors++;
+                console.warn(
+                    `[Scan] chain ${chainId} token ${tokenAddr}: ${e?.shortMessage || e?.message || 'call failed'}`
                 );
             }
         };
 
-        // Batch the token scans so we never exceed MAX_CONCURRENT_PER_CHAIN.
+        // Batch so we never fire all tokens at once at one RPC endpoint.
         for (let i = 0; i < tokens.length; i += MAX_CONCURRENT_PER_CHAIN) {
             const batch = tokens.slice(i, i + MAX_CONCURRENT_PER_CHAIN);
             await Promise.all(batch.map(scanOneToken));
         }
 
+        const elapsed = Date.now() - startedAt;
         console.log(
-            `[Scan] chain ${chainId} (${chainNames[chainId]}): done — ` +
-            `${found} token(s) found in ${Date.now() - startedAt}ms`
+            `[Scan] <<< CHAIN ${chainId} (${chainNames[chainId]}): done — ` +
+            `${found} found, ${errors} errors, ${elapsed}ms, source=${source}`
         );
+        chainReport[chainId] = { status: 'ok', found, tokens: tokens.length, errors, source, ms: elapsed };
     };
 
     // ------------------------------------------------------------------
-    // Launch all 5 chains IN PARALLEL. Each chain gets its own provider and
-    // its own concurrency cap, so the total scan time is bounded by the
-    // slowest chain, not the sum of all chains.
+    // Step 6: launch ALL 5 chains in parallel.
     // ------------------------------------------------------------------
-    const chains = [1, 56, 42161, 137, 43114];
-    console.log(`[Scan] launching ${chains.length} chains in parallel:`, chains);
+    console.log(`[Scan] launching ${ALL_CHAINS.length} chains in parallel:`, ALL_CHAINS);
+    await Promise.all(ALL_CHAINS.map(async (chainId) => {
+        try {
+            await scanChain(chainId);
+        } catch (e) {
+            console.error(`[Scan] chain ${chainId} FATAL:`, e);
+            chainReport[chainId] = { status: 'fatal', error: e?.message || String(e) };
+        }
+    }));
 
-    await Promise.all(chains.map(scanChain));
-
-    console.log(`[Scan] all chains done — ${balances.length} total balance(s) found`);
+    // ------------------------------------------------------------------
+    // Step 7: final summary — this is what tells you which chains ran.
+    // ------------------------------------------------------------------
+    console.log('[Scan] ================================================');
+    console.log('[Scan] SCAN COMPLETE');
+    for (const chainId of ALL_CHAINS) {
+        const r = chainReport[chainId] || {};
+        console.log(
+            `[Scan]   chain ${chainId} (${chainNames[chainId]}): ` +
+            `status=${r.status || 'unknown'} ` +
+            `found=${r.found || 0} ` +
+            `tokens=${r.tokens || 0} ` +
+            `errors=${r.errors || 0} ` +
+            `source=${r.source || 'n/a'} ` +
+            `ms=${r.ms || 0}`
+        );
+    }
+    console.log(`[Scan] TOTAL: ${balances.length} balance(s) found`);
     console.log('[Scan] Results:', balances);
+    console.log('[Scan] ================================================');
+
     return balances;
 }
 
